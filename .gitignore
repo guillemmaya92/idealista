@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+out/
+raw/
+.env
+.env.*
+!.env.example
+logs/
+*.html
+!tests/fixtures/*.html
+!data/*.html
+!src/idealista_scraper/web_ui.html
