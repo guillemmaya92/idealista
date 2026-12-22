@@ -67,15 +67,17 @@ datos y sin ventana, y DataDome responde 403 (ver la tabla de fetchers: solo fun
 Playwright con ventana y conexion residencial). Alternativas:
 
 1. **Programador de tareas de Windows** en esta maquina (recomendado, usa tu IP y tu perfil
-   de navegador). `scripts/carga_diaria.bat` rastrea Barcelona provincia con CP y guarda en
-   Supabase, dejando log en `logs/carga_diaria.log`:
+   de navegador). Dos lanzadores:
+   - `scripts/carga_cataluna.bat` → Girona, Lleida, Barcelona y Tarragona (las 4 provincias,
+     todas las paginas, con CP). Admite `venta` como argumento. Log en `logs/carga_cataluna.log`.
+   - `scripts/carga_diaria.bat` → solo Barcelona provincia. Log en `logs/carga_diaria.log`.
 
    ```bat
-   schtasks /Create /TN "Idealista carga diaria" /SC DAILY /ST 08:00 /TR "C:\Sources\idealista2\scripts\carga_diaria.bat"
+   schtasks /Create /TN "Idealista Cataluna" /SC DAILY /ST 08:00 /TR "C:\Sources\idealista2\scripts\carga_cataluna.bat"
    ```
 
    (tarea interactiva: necesita la sesion iniciada; el navegador abre una ventana unos minutos).
-   Edita el `.bat` para cambiar provincia/zona u opciones, y quitarla con `schtasks /Delete /TN "Idealista carga diaria" /F`.
+   Edita el `.bat` para cambiar provincia/zona u opciones, y quitarla con `schtasks /Delete /TN "Idealista Cataluna" /F`.
 2. **`--fetcher microlink` en Actions** (API externa que renderiza desde su IP): plan gratuito
    ~50 peticiones/dia = 1 pagina de resultados al dia; pondrias `MICROLINK_API_KEY` como secret.
 3. **Self-hosted runner** en una maquina con IP residencial y sesion grafica.
