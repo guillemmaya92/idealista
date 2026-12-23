@@ -50,6 +50,7 @@ El workflow de GitHub Actions (`.github/workflows/tests.yml`) ejecuta los de las
 .env.example            variables compartidas (el .env real no se sube)
 supabase/schema.sql     esquema de la tabla, compartido por las dos plataformas
 .github/workflows/      CI: pytest de extractor y visualizador
+docs/                   version estatica del grafico para GitHub Pages (scripts/generar_web_estatica.py)
 extractor/              plataforma 1: extraer y guardar en Supabase
 visualizador/           plataforma 2: visualizar los datos de Supabase
 ```

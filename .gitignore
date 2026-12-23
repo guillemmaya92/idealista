@@ -18,3 +18,5 @@ logs/
 !extractor/tests/fixtures/*.html
 !extractor/src/idealista_scraper/web_ui.html
 !visualizador/src/idealista_viz/templates/*.html
+# pagina estatica de GitHub Pages (la genera visualizador/scripts/generar_web_estatica.py)
+!docs/*.html

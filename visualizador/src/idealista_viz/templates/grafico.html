@@ -76,6 +76,9 @@ const M = { top: 110, right: 20, bottom: 100, left: 20 };
 const innerW = W - M.left - M.right, innerH = H - M.top - M.bottom;
 const DEFAULTS = { province: "", city: "", max: 3000, cheap: 700 };
 const PRECIO_MIN = 1000, CHEAP_MIN = 300, CHEAP_MAX = 1500;  // limites de los controles del grafico
+const PRECIO_TOPE = 10000;   // solo se usan anuncios con precio menor (MAX_PRICE_GRAFICO en precios.py)
+const SIN_MUNICIPIO = "(sin municipio)";
+const CAMPOS_ANUNCIOS = "id,title,price_amount,rooms,size_m2,province,city,neighborhood,postal_code";
 const BIG_DOTS = 6000;   // a partir de aqui las bolas se colocan sin transicion (pesa mucho animar miles)
 const MAX_BOLAS = 10000; // tope de bolas dibujadas: con mas anuncios se dibuja una muestra uniforme
 
@@ -89,6 +92,8 @@ let state = { ...DEFAULTS };
 let hoverBand = null, hoverDot = null;
 let animToken = 0;
 let fetchTimer = null, fetchController = null, fetchToken = 0;
+let ORIGEN = "api";   // "supabase" (GitHub Pages en directo) | "snapshot" (data/*.json) | "api" (Flask)
+let SNAPSHOT = null;  // anuncios del snapshot estatico
 let PRECIO_MAX_SERVIDOR = 10000;   // tope del deslizador de precio maximo (lo fija iniciarControles)
 let xScale = null;
 let svg, gUnder, gDots, gOver, gDrag, threshG, threshLine, threshGrip, threshHit;
@@ -193,7 +198,7 @@ function ajustarColumnas(points, maxPrice) {
   return bw;
 }
 
-const cityOf = a => a.city || "(sin municipio)";
+const cityOf = a => a.city || SIN_MUNICIPIO;
 
 function filtered() {
   return ALL.filter(a =>
@@ -486,6 +491,132 @@ function poblarMunicipios() {
   sel.value = state.city && [...sel.options].some(o => o.value === state.city) ? state.city : "";
 }
 
+// ---------------------------------------------------------------------------
+// Origen de datos
+// - Flask local: /api/filtros y /api/anuncios (lo normal en http://127.0.0.1:8766)
+// - Snapshot estatico (GitHub Pages): data/filtros.json + data/anuncios.json
+// - Supabase en directo (GitHub Pages con docs/config.js): clave anon, solo lectura
+// ---------------------------------------------------------------------------
+function supabaseConfigurado() {
+  const cfg = window.SUPABASE_ANON;
+  return Boolean(cfg && cfg.url && cfg.key);
+}
+
+async function leerJson(resp, url) {
+  const texto = await resp.text();
+  let data = null;
+  try { data = texto ? JSON.parse(texto) : null; } catch (_) { throw new Error(`respuesta no valida de ${url}`); }
+  if (!resp.ok) throw new Error((data && data.error) || `${resp.status} ${resp.statusText}`);
+  return data;
+}
+
+/** Una pagina (1000 filas) de PostgREST; una peticion mas alla del final devuelve 416 -> []. */
+async function sbPagina(url, headers, desde) {
+  const resp = await fetch(url, {
+    headers: { ...headers, Range: `${desde}-${desde + 999}`, "Range-Unit": "items" },
+    signal: fetchController ? fetchController.signal : undefined,
+  });
+  if (resp.status === 416) return [];
+  if (!resp.ok) throw new Error(`Supabase ${resp.status}: ${(await resp.text()).slice(0, 160)}`);
+  return resp.json();
+}
+
+/** Descarga todas las filas de una consulta a public.listings (paginas de 1000 en paralelo). */
+async function sbDescargar(select, filtros) {
+  const cfg = window.SUPABASE_ANON;
+  const url = `${cfg.url.replace(/\/$/, "")}/rest/v1/listings?select=${encodeURIComponent(select)}&order=id&${filtros}`;
+  const headers = { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` };
+  const filas = [];
+  for (let desde = 0; ; desde += 8000) {
+    const paginas = await Promise.all(d3.range(8).map(i => sbPagina(url, headers, desde + i * 1000)));
+    for (const p of paginas) filas.push(...p);
+    if (paginas.some(p => p.length < 1000)) break;
+  }
+  return filas;
+}
+
+/** Provincias y municipios con su numero de anuncios (igual que precios.filtros()). */
+function agregarFiltros(filas) {
+  const provincias = new Map(), ciudades = new Map();
+  for (const row of filas) {
+    const province = (row.province || "").trim() || "(sin provincia)";
+    const city = (row.city || "").trim() || SIN_MUNICIPIO;
+    provincias.set(province, (provincias.get(province) || 0) + 1);
+    const clave = `${province}\u0000${city}`;
+    const c = ciudades.get(clave) || { name: city, province, n: 0 };
+    c.n += 1;
+    ciudades.set(clave, c);
+  }
+  const provinces = [...provincias].map(([name, n]) => ({ name, n }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "es"));
+  const cities = [...ciudades.values()]
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "es") || a.province.localeCompare(b.province, "es"));
+  return { total: filas.length, provinces, cities };
+}
+
+/** Filas de Supabase -> shape de los anuncios del grafico (el de /api/anuncios). */
+function normalizarAnuncios(filas) {
+  return filas
+    .filter(r => r.price_amount != null && +r.price_amount < PRECIO_TOPE)
+    .map(r => ({
+      id: +r.id,
+      title: r.title || "",
+      price: +r.price_amount,
+      rooms: r.rooms,
+      size_m2: r.size_m2,
+      province: r.province,
+      city: r.city,
+      neighborhood: r.neighborhood,
+      postal_code: r.postal_code,
+    }));
+}
+
+async function obtenerFiltros() {
+  if (supabaseConfigurado()) {
+    ORIGEN = "supabase";
+    const filas = await sbDescargar("province,city", `price_amount=lt.${PRECIO_TOPE}`);
+    return { ...agregarFiltros(filas), max: PRECIO_TOPE, default_max: DEFAULTS.max };
+  }
+  // GitHub Pages con snapshot: data/filtros.json junto a la pagina
+  try {
+    const resp = await fetch("data/filtros.json");
+    if (resp.ok) {
+      const datos = await leerJson(resp, "data/filtros.json");
+      const respAnuncios = await fetch("data/anuncios.json");
+      SNAPSHOT = await leerJson(respAnuncios, "data/anuncios.json");
+      ORIGEN = "snapshot";
+      return datos;
+    }
+  } catch (err) {
+    console.warn("sin snapshot estatico, se usa el servidor Flask:", err.message);
+  }
+  ORIGEN = "api";
+  return leerJson(await fetch("/api/filtros"), "/api/filtros");
+}
+
+/** Anuncios del filtro actual, segun el origen de datos. */
+async function pedirAnuncios() {
+  if (ORIGEN === "supabase") {
+    const filtros = [`price_amount=lt.${PRECIO_TOPE}`];
+    if (state.province) filtros.push(`province=eq.${encodeURIComponent(state.province)}`);
+    if (state.city) filtros.push(state.city === SIN_MUNICIPIO
+      ? "city=is.null" : `city=eq.${encodeURIComponent(state.city)}`);
+    return normalizarAnuncios(await sbDescargar(CAMPOS_ANUNCIOS, filtros.join("&")));
+  }
+  if (ORIGEN === "snapshot") {
+    return (SNAPSHOT || []).filter(a =>
+      (!state.province || a.province === state.province) &&
+      (!state.city || cityOf(a) === state.city));
+  }
+  const qs = new URLSearchParams();
+  if (state.province) qs.set("province", state.province);
+  if (state.city) qs.set("city", state.city);
+  const url = "/api/anuncios" + (qs.toString() ? `?${qs}` : "");
+  const resp = await fetch(url, { signal: fetchController.signal });
+  const data = await leerJson(resp, url);
+  return data.listings;
+}
+
 /** Lanza la peticion de anuncios al servidor (agrupando cambios seguidos). */
 function programarFetch(delay = 0) {
   clearTimeout(fetchTimer);
@@ -496,9 +627,6 @@ async function cargarAnuncios() {
   const token = ++fetchToken;
   if (fetchController) fetchController.abort();
   fetchController = new AbortController();
-  const qs = new URLSearchParams();
-  if (state.province) qs.set("province", state.province);
-  if (state.city) qs.set("city", state.city);
   const msgEl = document.getElementById("msg");
   msgEl.className = "cargando";
   msgEl.hidden = false;
@@ -506,11 +634,9 @@ async function cargarAnuncios() {
     : state.province ? `Cargando anuncios de ${state.province}…` : "Cargando anuncios de toda España…";
   document.getElementById("ui").classList.add("cargando");
   try {
-    const resp = await fetch("/api/anuncios" + (qs.toString() ? `?${qs}` : ""), { signal: fetchController.signal });
-    const data = await resp.json();
+    const listings = await pedirAnuncios();
     if (token !== fetchToken) return;
-    if (!resp.ok) throw new Error(data.error || resp.statusText);
-    ALL = data.listings;
+    ALL = listings;
     msgEl.hidden = true;
   } catch (err) {
     if (err.name === "AbortError" || token !== fetchToken) return;
@@ -564,9 +690,7 @@ function descargarSvg() {
 (async () => {
   const msg = document.getElementById("msg");
   try {
-    const resp = await fetch("/api/filtros");
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || resp.statusText);
+    const data = await obtenerFiltros();
     if (!data.total) throw new Error("No hay anuncios con precio en la base de datos");
     FILTROS = data;
     msg.hidden = true;

@@ -163,5 +163,68 @@ def test_pagina_grafico_tiene_selector_de_municipios_de_espana():
     assert "cheap: 700" in html and "d3.drag" in html
     assert "Toda España" in html
     assert 'qs.set("province"' in html and 'qs.set("city"' in html  # filtrado en el servidor
+    assert "data/filtros.json" in html and "SUPABASE_ANON" in html   # tambien vale para GitHub Pages
     assert "suavizar" in html and "MAX_BOLAS" in html
     assert "precios_cataluna" not in html
+
+
+def _cargar_generador():
+    import importlib.util
+    import pathlib
+
+    ruta = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "generar_web_estatica.py"
+    spec = importlib.util.spec_from_file_location("generar_web_estatica", ruta)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def _sin_supabase(monkeypatch):
+    for var in ("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_ANON_KEY"):
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_generar_web_estatica_modo_snapshot(monkeypatch, tmp_path):
+    from idealista_viz import precios
+
+    mod = _cargar_generador()
+    _sin_supabase(monkeypatch)
+    monkeypatch.setattr(mod, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(precios, "filtros", lambda: {
+        "total": 2,
+        "provinces": [{"name": "Madrid", "n": 2}],
+        "cities": [{"name": "Madrid", "province": "Madrid", "n": 2}],
+    })
+    monkeypatch.setattr(precios, "anuncios", lambda: [{"id": 1, "price": 900.0, "city": "Madrid"}])
+
+    resumen = mod.generar(tmp_path)
+
+    assert resumen["modo"] == "snapshot"
+    assert resumen["provincias"] == 1 and resumen["municipios"] == 1 and resumen["anuncios"] == 1
+    assert (tmp_path / ".nojekyll").is_file()
+    filtros = (tmp_path / "data" / "filtros.json").read_text(encoding="utf-8")
+    assert '"default_max":3000' in filtros and '"total":2' in filtros
+    assert '"city":"Madrid"' in (tmp_path / "data" / "anuncios.json").read_text(encoding="utf-8")
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert 'src="config.js"' not in html and "data/filtros.json" in html
+    assert not (tmp_path / "config.js").exists()
+
+
+def test_generar_web_estatica_modo_supabase(monkeypatch, tmp_path):
+    from idealista_viz import precios
+
+    mod = _cargar_generador()
+    monkeypatch.setattr(mod, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setenv("SUPABASE_URL", "https://demo.supabase.co/")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-de-prueba")
+    monkeypatch.setattr(precios, "filtros", lambda: {"total": 0, "provinces": [], "cities": []})
+    monkeypatch.setattr(precios, "anuncios", lambda: [])
+
+    resumen = mod.generar(tmp_path)
+
+    assert resumen["modo"] == "supabase"
+    config = (tmp_path / "config.js").read_text(encoding="utf-8")
+    assert 'window.SUPABASE_ANON = {"url":"https://demo.supabase.co","key":"anon-de-prueba"}' in config
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert '<script src="config.js"></script>' in html
+    assert html.index('src="config.js"') < html.index("d3@7")  # se carga antes de D3/grafico

@@ -50,6 +50,30 @@ plataforma no necesita la `service_role`. Si no defines `SUPABASE_ANON_KEY` usa 
 
 La provincia sale de la columna `province` de la tabla, que está rellena en todos los anuncios.
 
+## Publicar el gráfico en GitHub Pages
+
+GitHub Pages solo sirve ficheros estáticos, así que `docs/` lleva una copia del gráfico que
+sabe leer los datos de tres maneras (se elige sola, por este orden):
+
+1. **Supabase en directo**: si existe `docs/config.js` con `window.SUPABASE_ANON = {url, key}`.
+2. **Snapshot estático**: `docs/data/filtros.json` + `docs/data/anuncios.json`, el mismo JSON
+   que `/api/filtros` y `/api/anuncios`, con todos los anuncios de menos de 10.000 €.
+3. **Flask local** (`/api/...`) cuando no hay ninguna de las dos cosas encima.
+
+Se genera con:
+
+```bash
+uv run python scripts/generar_web_estatica.py
+```
+
+Escribe `docs/index.html` (copia de `templates/grafico.html`), `docs/data/*.json`, `docs/.nojekyll`
+y, **solo si el entorno o `.env` tiene `SUPABASE_ANON_KEY`**, `docs/config.js` (la clave anon es
+pública: RLS solo permite lectura). Sin clave anon la página funciona con el snapshot; para
+refrescarlo basta con volver a ejecutar el script y subir `docs/`.
+
+En GitHub: *Settings → Pages → Deploy from a branch → main / docs*. URL:
+`https://<usuario>.github.io/<repo>/`.
+
 ## Versiones estáticas del gráfico (Barcelonès)
 
 El mismo gráfico de puntos (una bola por anuncio, tres tramos de color), solo del Barcelonès y por
@@ -80,6 +104,7 @@ visualizador/
     templates/     index.html (panel + mapa) y grafico.html (D3)
   data/            cp_polys.json (1.130 CP con poligonos simplificados) y cp_geo.json (centroides)
   scripts/         generar_cp_polys.py, generar_cp_geo.py (regeneran data/), plot_barcelones.py
+                   y generar_web_estatica.py (docs/ para GitHub Pages)
   r/               barcelones.r y plot_original.r
   tests/           pytest (cliente de lectura, mapa y paginas)
 ```
