@@ -1,6 +1,7 @@
 import pytest
 
-from idealista_scraper import mapa, web
+from idealista_viz import app as viz_app
+from idealista_viz import mapa
 
 
 def test_cp_geo_tiene_cataluna():
@@ -61,8 +62,7 @@ def test_mapa_payload_estructura():
 
 
 def test_endpoint_mapa_y_js_en_la_pagina():
-    app = web.create_app()
-    client = app.test_client()
+    client = viz_app.create_app().test_client()
     resp = client.get("/api/mapa")
     assert resp.status_code in (200, 503)
     if resp.status_code == 200:
@@ -71,3 +71,4 @@ def test_endpoint_mapa_y_js_en_la_pagina():
     assert "Mapa de Cataluña por código postal" in html
     assert 'id="mapa"' in html and 'id="mapa-zona"' in html
     assert "/api/mapa" in html and "cargarMapa" in html and "renderMapa" in html
+    assert "/grafico" in html  # enlace al grafico D3

@@ -1,6 +1,9 @@
 """Guardado de anuncios en Supabase (API REST de PostgREST via httpx).
 
-Configuracion por entorno (o fichero ``.env`` en la raiz del proyecto):
+Este modulo es la parte de ESCRITURA de la plataforma de extraccion; la lectura y la
+visualizacion viven en ``visualizador/``.
+
+Configuracion por entorno (o fichero ``.env`` en la raiz del repositorio):
 
 - ``SUPABASE_URL``: URL del proyecto, p.ej. ``https://xxxx.supabase.co``.
 - ``SUPABASE_KEY``: clave del proyecto. Usa la ``service_role`` (o ``secret``): es
@@ -27,7 +30,8 @@ from .parser import Listing
 TABLE = "listings"
 BATCH_SIZE = 500  # filas por POST (Supabase admite hasta 1000 por peticion)
 PAGE_SIZE = 1000  # filas por GET paginado
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+APP_ROOT = Path(__file__).resolve().parents[2]  # carpeta extractor/
+REPO_ROOT = APP_ROOT.parent
 
 # Columnas de la tabla, en el orden del CSV.
 COLUMNS = (
@@ -48,10 +52,14 @@ _dotenv_loaded = False
 
 
 def load_dotenv(*paths: str | Path) -> None:
-    """Carga variables de un ``.env`` (sin pisar las que ya esten en el entorno)."""
+    """Carga variables de un ``.env`` (sin pisar las que ya esten en el entorno).
+
+    Sin argumentos busca, por este orden, en el directorio actual, en ``extractor/`` y en
+    la raiz del repositorio.
+    """
     global _dotenv_loaded
     if not paths:
-        paths = (Path.cwd() / ".env", PROJECT_ROOT / ".env")
+        paths = (Path.cwd() / ".env", APP_ROOT / ".env", REPO_ROOT / ".env")
     for path in paths:
         file = Path(path)
         if not file.is_file():
@@ -97,7 +105,7 @@ def settings(url: str | None = None, key: str | None = None, table: str | None =
 # Cliente REST
 # --------------------------------------------------------------------------- #
 class Supabase:
-    """Cliente minimo de PostgREST para la tabla de anuncios."""
+    """Cliente minimo de PostgREST para escribir en la tabla de anuncios."""
 
     def __init__(
         self,
@@ -198,7 +206,6 @@ class Supabase:
             found.update(int(row["id"]) for row in resp.json())
         return found
 
-    # -- lectura ------------------------------------------------------------ #
     def count(self) -> int:
         resp = self._request(
             "GET",
@@ -210,122 +217,10 @@ class Supabase:
             return int(total)
         return len(self._select("id"))
 
-    def stats(self) -> dict:
-        total = self.count()
-        con_cp = self._count_where({"postal_code": "not.is.null"})
-        con_barrio = self._count_where({"neighborhood": "not.is.null"})
-        resp = self._request("GET", params={"select": "updated_at", "order": "updated_at.desc", "limit": "1"})
-        rows = resp.json()
-        return {
-            "total": total,
-            "con_cp": con_cp,
-            "con_barrio": con_barrio,
-            "actualizado": _iso(rows[0].get("updated_at")) if rows else None,
-        }
-
-    def _count_where(self, filters: dict) -> int:
-        resp = self._request(
-            "GET",
-            params={"select": "id", "limit": "1", **filters},
-            headers={"Prefer": "count=exact", "Range": "0-0", "Range-Unit": "items"},
-        )
-        total = resp.headers.get("content-range", "*/*").rpartition("/")[2].strip()
-        if total.isdigit():
-            return int(total)
-        return len(self._select("id", filters))
-
-    def top_cities(self, limit: int = 10) -> list[dict]:
-        rows = self._select("city", {"city": "not.is.null"})
-        counts: dict[str, int] = {}
-        for row in rows:
-            city = row.get("city")
-            if city:
-                counts[city] = counts.get(city, 0) + 1
-        ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-        return [{"city": city, "n": n} for city, n in ordered[: int(limit)]]
-
-    def recent(self, limit: int = 50, q: str | None = None) -> list[dict]:
-        params = {
-            "select": "id,title,price_amount,province,city,neighborhood,postal_code,updated_at",
-            "order": "updated_at.desc,id.desc",
-            "limit": str(int(limit)),
-        }
-        term = _clean_term(q)
-        if term:
-            like = f"*{term}*"
-            params["or"] = (
-                f"(title.ilike.{like},city.ilike.{like},neighborhood.ilike.{like},postal_code.ilike.{like})"
-            )
-        rows = self._request("GET", params=params).json()
-        return [
-            {
-                "id": int(row["id"]),
-                "title": row.get("title"),
-                "price_amount": float(row["price_amount"]) if row.get("price_amount") is not None else None,
-                "province": row.get("province"),
-                "city": row.get("city"),
-                "neighborhood": row.get("neighborhood"),
-                "postal_code": row.get("postal_code"),
-                "updated_at": _iso(row.get("updated_at")),
-            }
-            for row in rows
-        ]
-
-    def postcode_prices(self, prefixes: Iterable[str] = ("08", "17", "25", "43")) -> list[dict]:
-        """Agregado por CP (n, precio medio, euros/m2 medio, ciudad) de los prefijos dados."""
-        prefixes = tuple(prefixes)
-        rows = self._select("postal_code,price_amount,size_m2,city", {"postal_code": "not.is.null"})
-        groups: dict[str, dict] = {}
-        for row in rows:
-            cp = str(row.get("postal_code") or "")
-            if cp[:2] not in prefixes:
-                continue
-            group = groups.setdefault(cp, {"n": 0, "prices": [], "m2": [], "cities": []})
-            group["n"] += 1
-            if row.get("price_amount") is not None:
-                price = float(row["price_amount"])
-                group["prices"].append(price)
-                size = row.get("size_m2")
-                if size is not None and float(size) > 0:
-                    group["m2"].append(price / float(size))
-            if row.get("city"):
-                group["cities"].append(row["city"])
-        result = []
-        for cp in sorted(groups):
-            group = groups[cp]
-            prices, m2, cities = group["prices"], group["m2"], group["cities"]
-            result.append(
-                {
-                    "cp": cp,
-                    "n": group["n"],
-                    "avg_price": round(sum(prices) / len(prices), 1) if prices else None,
-                    "avg_m2": round(sum(m2) / len(m2), 1) if m2 else None,
-                    "city": max(cities) if cities else None,
-                }
-            )
-        return result
-
 
 # --------------------------------------------------------------------------- #
 # Utilidades
 # --------------------------------------------------------------------------- #
-def _iso(value) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value[:16].replace("T", " ")
-    return value.isoformat(sep=" ", timespec="minutes")
-
-
-def _clean_term(q: str | None) -> str | None:
-    """Texto de busqueda seguro para el filtro ``or=(...ilike...)`` de PostgREST."""
-    if not q:
-        return None
-    unsafe = set(",()*%:\\\"'")
-    cleaned = "".join(ch for ch in str(q) if ch not in unsafe and ch.isprintable()).strip()
-    return cleaned or None
-
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -363,7 +258,7 @@ def _client_or_new(client: Supabase | None, **client_kwargs) -> tuple[Supabase, 
 
 
 # --------------------------------------------------------------------------- #
-# API publica (misma que usaba la version SQL Server)
+# API publica
 # --------------------------------------------------------------------------- #
 def save_listings(
     listings: Iterable[Listing], *, client: Supabase | None = None, **client_kwargs
@@ -400,37 +295,6 @@ def count_listings(*, client: Supabase | None = None, **client_kwargs) -> int:
     client, own = _client_or_new(client, **client_kwargs)
     try:
         return client.count()
-    finally:
-        if own:
-            client.close()
-
-
-def db_stats(*, client: Supabase | None = None, **client_kwargs) -> dict:
-    """Resumen de la tabla: total, con CP, con barrio y ultima actualizacion."""
-    client, own = _client_or_new(client, **client_kwargs)
-    try:
-        return client.stats()
-    finally:
-        if own:
-            client.close()
-
-
-def top_cities(limit: int = 10, *, client: Supabase | None = None, **client_kwargs) -> list[dict]:
-    client, own = _client_or_new(client, **client_kwargs)
-    try:
-        return client.top_cities(limit)
-    finally:
-        if own:
-            client.close()
-
-
-def recent_listings(
-    limit: int = 50, q: str | None = None, *, client: Supabase | None = None, **client_kwargs
-) -> list[dict]:
-    """Ultimos anuncios actualizados, opcionalmente filtrando por texto."""
-    client, own = _client_or_new(client, **client_kwargs)
-    try:
-        return client.recent(limit, q)
     finally:
         if own:
             client.close()

@@ -14,7 +14,7 @@ from idealista_scraper.geocode import (
 )
 from idealista_scraper.parser import parse_detail
 
-DATA = Path(__file__).parent.parent / "data"
+DATA = Path(__file__).parent / "fixtures"
 DETAIL_1 = DATA / "idealista_detalle_109124462.html"
 DETAIL_2 = DATA / "idealista_detalle_103914472.html"
 

@@ -88,16 +88,6 @@ def test_cancelar_corta_la_busqueda():
     assert "event: cancelled" in body
 
 
-def test_resumen_responde_con_o_sin_base():
-    client = _client(_stub)
-    resp = client.get("/api/resumen")
-    assert resp.status_code in (200, 503)
-    if resp.status_code == 200:
-        data = resp.get_json()
-        assert {"stats", "top_cities", "listings"} <= set(data)
-        assert {"total", "con_cp", "con_barrio", "actualizado"} <= set(data["stats"])
-
-
 @pytest.mark.parametrize(
     "raw, esperado",
     [("1", 1), ("3", 3), ("all", None), ("todas", None), ("0", None), ("", None), (" 5 ", 5)],

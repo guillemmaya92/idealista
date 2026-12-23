@@ -60,8 +60,6 @@ def main() -> int:
             print("ERROR: el segundo upsert ha duplicado la fila", file=sys.stderr)
             return 1
         print("Segundo upsert OK: actualiza sin duplicar")
-
-        print(f"Resumen de la tabla: {client.stats()}")
     except DbError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

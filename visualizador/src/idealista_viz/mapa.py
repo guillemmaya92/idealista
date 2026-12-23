@@ -1,8 +1,8 @@
 """Datos del mapa coropletico de Cataluña por codigo postal.
 
-- Poligonos: data/cp_polys.json (scripts/generar_cp_polys.py): 1.130 CP de Cataluña
-  simplificados a partir de dieghernan/codigospostales (CartoCiudad).
-- Centroides y municipio: data/cp_geo.json (scripts/generar_cp_geo.py, GeoNames).
+- Poligonos: visualizador/data/cp_polys.json (scripts/generar_cp_polys.py): 1.130 CP de
+  Cataluña simplificados a partir de dieghernan/codigospostales (CartoCiudad).
+- Centroides y municipio: visualizador/data/cp_geo.json (scripts/generar_cp_geo.py, GeoNames).
 - Precio medio por CP: AVG(price_amount) sobre public.listings (Supabase).
 """
 

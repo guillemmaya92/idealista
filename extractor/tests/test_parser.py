@@ -3,7 +3,7 @@ from pathlib import Path
 from idealista_scraper.fetchers import looks_blocked, looks_like_results
 from idealista_scraper.parser import CSV_COLUMNS, Listing, parse_amount, parse_html, parse_listings, save_csv
 
-DATA = Path(__file__).parent.parent / "data"
+DATA = Path(__file__).parent / "fixtures"
 P1 = DATA / "idealista_barcelona_p1.html"
 BASE = "https://www.idealista.com/alquiler-viviendas/barcelona-provincia/"
 

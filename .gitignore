@@ -1,15 +1,20 @@
+# Entornos y caches de Python
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 *.egg-info/
-out/
-raw/
+
+# Secretos
 .env
 .env.*
 !.env.example
+
+# Salidas generadas (CSV, graficos, logs, HTML descargado)
+out/
+raw/
 logs/
 *.html
-!tests/fixtures/*.html
-!data/*.html
-!src/idealista_scraper/web_ui.html
+!extractor/tests/fixtures/*.html
+!extractor/src/idealista_scraper/web_ui.html
+!visualizador/src/idealista_viz/templates/*.html

@@ -7,7 +7,7 @@ from idealista_scraper.crawl import (
     price_filter_url,
 )
 
-P1 = Path(__file__).parent.parent / "data" / "idealista_barcelona_p1.html"
+P1 = Path(__file__).parent / "fixtures" / "idealista_barcelona_p1.html"
 BASE = "https://www.idealista.com/alquiler-viviendas/barcelona-provincia/"
 
 

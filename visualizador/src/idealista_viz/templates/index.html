@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idealista · visualizador</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --card: #ffffff; --text: #1c2430; --muted: #66707d; --border: #dfe3e8;
+    --accent: #1a56db;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14181d; --card: #1c2229; --text: #e7eaf0; --muted: #9aa4b2; --border: #2d3640; --accent: #4f8cff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 18px 24px 6px; max-width: 1280px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; }
+  header h1 { margin: 0; font-size: 19px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  header a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 13px; }
+  header a:hover { text-decoration: underline; }
+  main { display: flex; flex-direction: column; gap: 16px; padding: 14px 24px 28px; max-width: 1280px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card h2 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: .01em; }
+  select, input[type=text] {
+    width: 100%; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px;
+    background: var(--bg); color: var(--text); font: inherit;
+  }
+  button { font: inherit; border-radius: 7px; padding: 9px 14px; border: 1px solid var(--border);
+           background: var(--bg); color: var(--text); cursor: pointer; }
+  .head-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .chip { padding: 4px 10px; border-radius: 99px; background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; }
+  .chip b { font-weight: 650; }
+  .search { display: flex; gap: 8px; margin-bottom: 10px; }
+  .search input { flex: 1; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  td.price { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.num { white-space: nowrap; }
+  td a { color: var(--accent); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  .table-wrap { max-height: 420px; overflow: auto; }
+  .empty { color: var(--muted); padding: 10px 0; }
+  .mapa { width: 100%; }
+  .mapa svg { width: 100%; height: auto; display: block; }
+  .mapa path { vector-effect: non-scaling-stroke; }
+  .mapa .bg { fill: var(--border); stroke: var(--card); stroke-width: .4; }
+  .mapa .pt { stroke: var(--card); stroke-width: .45; cursor: pointer; }
+  .mapa .pt:hover { stroke: var(--text); stroke-width: 1.4; }
+  .mapa-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px;
+                 font-size: 12px; color: var(--muted); }
+  .mapa-legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block;
+                   vertical-align: -1px; margin-right: 4px; }
+  #mapa-tip { position: fixed; z-index: 50; display: none; max-width: 250px; padding: 6px 9px;
+              background: var(--card); border: 1px solid var(--border); border-radius: 7px;
+              box-shadow: 0 4px 14px rgba(0, 0, 0, .18); font-size: 12.5px; pointer-events: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Idealista · visualizador</h1>
+  <p>Datos de la tabla public.listings de Supabase (solo lectura).</p>
+  <a href="/grafico">Gráfico de precios de España →</a>
+</header>
+
+<main>
+  <section class="card">
+    <div class="head-line">
+      <h2>Mapa de Cataluña por código postal</h2>
+      <div style="display:flex; gap:8px; align-items:center">
+        <select id="mapa-zona" style="width:auto">
+          <option value="">Toda Cataluña</option>
+          <option value="08">Barcelona</option>
+          <option value="17">Girona</option>
+          <option value="25">Lleida</option>
+          <option value="43">Tarragona</option>
+        </select>
+        <span class="chip" id="mapa-info">—</span>
+      </div>
+    </div>
+    <div id="mapa" class="mapa"></div>
+    <div class="mapa-legend" id="mapa-legend"></div>
+  </section>
+
+  <section class="card">
+    <div class="head-line">
+      <h2>Base de datos</h2>
+      <button type="button" id="refresh">Refrescar</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="stats" id="cities"></div>
+    <div class="search">
+      <input type="text" id="q" placeholder="Filtrar por título, ciudad, barrio o CP…">
+      <button type="button" id="search">Buscar</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Título</th><th>Precio</th><th>Ciudad</th><th>Barrio</th><th>CP</th><th>Actualizado</th></tr>
+        </thead>
+        <tbody id="tabla"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="tabla-info"></div>
+  </section>
+</main>
+
+<div id="mapa-tip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+function euro(v) {
+  if (v === null || v === undefined) return "";
+  return new Intl.NumberFormat("es-ES", {style: "currency", currency: "EUR", maximumFractionDigits: 0}).format(v);
+}
+
+async function refrescar() {
+  const q = $("q").value.trim();
+  const url = "/api/resumen" + (q ? "?q=" + encodeURIComponent(q) : "");
+  let data;
+  try {
+    const resp = await fetch(url);
+    data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || resp.statusText);
+  } catch (err) {
+    $("tabla-info").textContent = "No se pudo leer la base de datos: " + err.message;
+    return;
+  }
+  const s = data.stats;
+  $("stats").innerHTML =
+    `<span class="chip"><b>${s.total.toLocaleString("es-ES")}</b> anuncios</span>` +
+    `<span class="chip"><b>${s.con_cp.toLocaleString("es-ES")}</b> con CP</span>` +
+    `<span class="chip"><b>${s.con_barrio.toLocaleString("es-ES")}</b> con barrio</span>` +
+    `<span class="chip">última actualización: ${esc(s.actualizado || "—")}</span>`;
+  $("cities").innerHTML = data.top_cities
+    .map((c) => `<span class="chip">${esc(c.city)} · <b>${c.n.toLocaleString("es-ES")}</b></span>`).join("");
+  const tbody = $("tabla");
+  tbody.innerHTML = "";
+  for (const l of data.listings) {
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      `<td><a target="_blank" rel="noopener" href="https://www.idealista.com/inmueble/${encodeURIComponent(l.id)}/">${esc(l.title)}</a></td>` +
+      `<td class="price">${euro(l.price_amount)}</td>` +
+      `<td class="num">${esc(l.city)}</td>` +
+      `<td class="num">${esc(l.neighborhood)}</td>` +
+      `<td class="num">${esc(l.postal_code)}</td>` +
+      `<td class="num">${esc(l.updated_at)}</td>`;
+    tbody.appendChild(tr);
+  }
+  $("tabla-info").textContent = data.listings.length
+    ? `Mostrando ${data.listings.length} anuncios (los más recientes primero)`
+    : (q ? "Ningún anuncio coincide con el filtro" : "La tabla está vacía");
+  cargarMapa(true);
+}
+
+const MAP_COLORS = ["#2563eb", "#0891b2", "#16a34a", "#ca8a04", "#ea580c", "#dc2626"];
+let MAPA = null;
+
+async function cargarMapa(recargar) {
+  const cont = $("mapa");
+  if (recargar) MAPA = null;
+  if (!MAPA) {
+    try {
+      const resp = await fetch("/api/mapa");
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || resp.statusText);
+      MAPA = data;
+    } catch (err) {
+      cont.innerHTML = `<div class="empty">No se pudo cargar el mapa: ${esc(err.message)}</div>`;
+      return;
+    }
+  }
+  renderMapa();
+}
+
+function renderMapa() {
+  if (!MAPA) return;
+  const cont = $("mapa");
+  const zona = $("mapa-zona").value;
+  const paths = MAPA.paths || {};
+  const pts = zona ? MAPA.points.filter((p) => p.cp.startsWith(zona)) : MAPA.points;
+  const vb = (zona && MAPA.boxes[zona]) ? MAPA.boxes[zona] : [0, 0, MAPA.viewbox[0], MAPA.viewbox[1]];
+  $("mapa-info").textContent = `${pts.length} CP con datos · ${pts.reduce((s, p) => s + p.n, 0)} anuncios`;
+  if (!Object.keys(paths).length) {
+    cont.innerHTML = '<div class="empty">Falta visualizador/data/cp_polys.json (ejecuta scripts/generar_cp_polys.py)</div>';
+    $("mapa-legend").innerHTML = "";
+    return;
+  }
+
+  // clases por sextiles: los precios medios tienen mucha cola, min-max deja todo azul
+  const precios = pts.filter((p) => p.avg_price !== null).map((p) => p.avg_price).sort((a, b) => a - b);
+  const n = MAP_COLORS.length;
+  const cortes = [];
+  for (let i = 0; i <= n; i++) {
+    const idx = precios.length ? Math.min(precios.length - 1, Math.floor((i / n) * (precios.length - 1))) : 0;
+    cortes.push(precios.length ? precios[idx] : 0);
+  }
+  const claseDe = (v) => {
+    if (v === null) return -1;
+    for (let i = n - 1; i >= 0; i--) if (v >= cortes[i]) return i;
+    return 0;
+  };
+
+  const conDatos = new Map(pts.map((p, i) => [p.cp, i]));
+  const partes = [`<svg viewBox="${vb.join(" ")}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa coroplético de Cataluña por código postal">`];
+  for (const [cp, d] of Object.entries(paths)) {
+    if (zona && !cp.startsWith(zona)) continue;
+    if (conDatos.has(cp)) continue;
+    partes.push(`<path class="bg" d="${d}"/>`);
+  }
+  // primero los de menos anuncios y encima los de mas (que se vean en zonas densas)
+  for (const [cp, i] of [...conDatos.entries()].sort((a, b) => pts[a[1]].n - pts[b[1]].n)) {
+    const d = paths[cp];
+    if (!d) continue;
+    const clase = claseDe(pts[i].avg_price);
+    partes.push(`<path class="pt" data-i="${i}" d="${d}" fill="${clase < 0 ? "#94a3b8" : MAP_COLORS[clase]}"/>`);
+  }
+  partes.push("</svg>");
+  cont.innerHTML = partes.join("");
+
+  const pasos = MAP_COLORS.map((c, i) =>
+    `<span><i style="background:${c}"></i>${euro(Math.round(cortes[i]))}–${euro(Math.round(cortes[i + 1]))}</span>`
+  ).join("");
+  $("mapa-legend").innerHTML =
+    `<span>Precio medio mensual por CP (sextiles; clic en un CP para filtrar la tabla):</span>${pasos}`;
+
+  const tip = $("mapa-tip");
+  cont.querySelectorAll(".pt").forEach((el) => {
+    el.addEventListener("mousemove", (ev) => {
+      const p = pts[+el.dataset.i];
+      tip.innerHTML =
+        `<b>${esc(p.cp)}</b> · ${esc(p.place || p.city || "")}<br>` +
+        `${p.n} anuncio${p.n === 1 ? "" : "s"} · medio <b>${euro(p.avg_price)}</b>/mes` +
+        (p.avg_m2 ? `<br>${p.avg_m2.toFixed(1)} €/m²` : "");
+      tip.style.display = "block";
+      tip.style.left = Math.min(window.innerWidth - 270, ev.clientX + 14) + "px";
+      tip.style.top = Math.min(window.innerHeight - 90, ev.clientY + 14) + "px";
+    });
+    el.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+    el.addEventListener("click", () => {
+      $("q").value = pts[+el.dataset.i].cp;
+      refrescar();
+      $("q").scrollIntoView({behavior: "smooth", block: "center"});
+    });
+  });
+}
+
+$("mapa-zona").addEventListener("change", renderMapa);
+$("refresh").addEventListener("click", refrescar);
+$("search").addEventListener("click", refrescar);
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") refrescar(); });
+refrescar();
+</script>
+</body>
+</html>

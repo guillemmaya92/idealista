@@ -8,6 +8,13 @@ on:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [extractor, visualizador]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -16,7 +23,7 @@ jobs:
       - run: uv sync --extra dev
       - run: uv run pytest -q
         env:
-          # Opcional: si defines estos secrets en el repo, tambien corre el test
-          # de integracion real contra Supabase (si no, se salta).
+          # Opcional: si defines estos secrets en el repo, tambien corren los tests
+          # que usan Supabase de verdad (si no, se saltan).
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}

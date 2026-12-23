@@ -1,4 +1,7 @@
-"""Interfaz web local para lanzar rastreos sin tocar la linea de comandos.
+"""Panel web local para lanzar rastreos sin tocar la linea de comandos.
+
+Solo lanza rastreos y muestra su progreso; los datos guardados se consultan en la otra
+plataforma (``visualizador/``).
 
     uv run idealista-scraper web                 # http://127.0.0.1:8765
     uv run idealista-scraper web --port 9000 --no-open
@@ -18,14 +21,14 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request
 
 from .crawl import crawl_all, crawl_query
-from .db import db_stats, recent_listings, save_listings, top_cities
+from .db import save_listings
 from .fetchers import build_fetcher, looks_like_detail
 from .geocode import enrich_postcodes, enrich_postcodes_zona
 from .parser import fill_location, save_csv
 from .provincias import PROVINCIAS, province_from_url, zona_url
 
 INDEX_HTML = (Path(__file__).with_name("web_ui.html")).read_text(encoding="utf-8")
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]  # carpeta extractor/
 
 
 def _csv_path(raw: str | None = None) -> Path:
@@ -209,27 +212,6 @@ def create_app() -> Flask:
             return jsonify({"error": "trabajo desconocido"}), 404
         job.cancel.set()
         return jsonify({"ok": True})
-
-    @app.get("/api/mapa")
-    def api_mapa():
-        try:
-            from .mapa import mapa_payload
-
-            return jsonify(mapa_payload())
-        except Exception as exc:  # noqa: BLE001
-            return jsonify({"error": f"sin conexion a la base de datos: {exc}"}), 503
-
-    @app.get("/api/resumen")
-    def api_resumen():
-        try:
-            limit = min(200, max(1, int(request.args.get("limit", 40))))
-            return jsonify({
-                "stats": db_stats(),
-                "top_cities": top_cities(8),
-                "listings": recent_listings(limit=limit, q=(request.args.get("q") or "").strip() or None),
-            })
-        except Exception as exc:  # noqa: BLE001
-            return jsonify({"error": f"sin conexion a la base de datos: {exc}"}), 503
 
     return app
 
