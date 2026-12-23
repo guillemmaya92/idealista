@@ -696,6 +696,8 @@ function descargarSvg() {
     msg.hidden = true;
     document.getElementById("ui").hidden = false;
     document.getElementById("actions").hidden = false;
+    // El panel (mapa + tabla) solo existe en el Flask local: fuera en GitHub Pages.
+    if (ORIGEN !== "api") document.querySelector("#actions a").style.display = "none";
     iniciarControles(data.max, data.default_max);
     crearLienzo();
     document.getElementById("dl-svg").addEventListener("click", descargarSvg);
