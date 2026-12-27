@@ -56,8 +56,8 @@
 <div id="tip"></div>
 
 <script>
-const W = 1000, H = 640;
-const M = { top: 84, right: 16, bottom: 108, left: 16 };
+const W = 1000, H = 600;
+const M = { top: 84, right: 16, bottom: 68, left: 16 };
 const innerW = W - M.left - M.right, innerH = H - M.top - M.bottom;
 const COLORES = ["#e3edf2", "#bcd3de", "#8db2c6", "#5e8ea8", "#36647f"];
 const COLOR_SIN = "#e9ecee";
@@ -356,31 +356,31 @@ function fmtEur(v) {
 
 function dibujarLeyenda(escala, nota) {
   gLeyenda.selectAll("*").remove();
-  const y = H - 78;
-  gLeyenda.append("text").attr("x", 12).attr("y", y + 9).attr("font-size", 11).attr("font-weight", "bold")
+  const y = 18;
+  const xTit = W - 452;
+  gLeyenda.append("text").attr("x", xTit).attr("y", y + 13).attr("font-size", 12).attr("font-weight", "bold")
     .attr("fill", "#444").text("€/m²");
-  let x = 52;
+  let x = xTit + 42;
   const colores = escala ? escala.range() : [];
   const umbrales = escala ? escala.quantiles() : [];
-  const paso = 64;
+  const paso = 60;
   colores.forEach((c, i) => {
-    gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 10).attr("rx", 2).attr("fill", c);
+    gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 11).attr("rx", 2)
+      .attr("fill", c).attr("stroke", "#c3ced6").attr("stroke-width", 0.8);
     const etiqueta = colores.length === 1 ? `≈ ${fmtEur(umbrales[0] ?? 0)}`
       : i === 0 ? `≤ ${fmtEur(umbrales[0])}`
       : i === colores.length - 1 ? `> ${fmtEur(umbrales[umbrales.length - 1])}`
       : `${fmtEur(umbrales[i - 1])}–${fmtEur(umbrales[i])}`;
-    gLeyenda.append("text").attr("x", x + 13).attr("y", y + 22).attr("text-anchor", "middle")
-      .attr("font-size", 10).attr("fill", "#666").text(etiqueta);
+    gLeyenda.append("text").attr("x", x + 13).attr("y", y + 25).attr("text-anchor", "middle")
+      .attr("font-size", 11).attr("fill", "#555").text(etiqueta);
     x += paso;
   });
-  if (colores.length) {
-    gLeyenda.append("text").attr("x", 12).attr("y", y + 36).attr("font-size", 10).attr("fill", "#666")
-      .text(nota || "tramos por cuantiles de la zona visible");
-  }
-  gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 10).attr("rx", 2)
-    .attr("fill", COLOR_SIN);
-  gLeyenda.append("text").attr("x", x + 13).attr("y", y + 22).attr("text-anchor", "middle")
-    .attr("font-size", 10).attr("fill", "#666").text("sin datos");
+  gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 11).attr("rx", 2)
+    .attr("fill", COLOR_SIN).attr("stroke", "#c3ced6").attr("stroke-width", 0.8);
+  gLeyenda.append("text").attr("x", x + 13).attr("y", y + 25).attr("text-anchor", "middle")
+    .attr("font-size", 11).attr("fill", "#555").text("sin datos");
+  gLeyenda.append("text").attr("x", xTit).attr("y", y + 44).attr("font-size", 10).attr("fill", "#8a959e")
+    .text(nota || "tramos por cuantiles de la zona visible");
 }
 
 // ---------------------------------------------------------------------------
