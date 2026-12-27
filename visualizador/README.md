@@ -65,8 +65,12 @@ La provincia sale de la columna `province` de la tabla, que está rellena en tod
     leyenda (escala global del nivel) y migas siguen al nivel; las migas indican la CCAA,
     provincia y municipio bajo el centro (`elegirFeature`).
   - Color por cuantiles de €/m² (media de `price_amount / size_m2` de cada anuncio, con
-    `size_m2 >= 10`) con una escala por capa; gris = sin datos. Tooltip con €/m², nº de anuncios,
-    precio medio y (si falta) anuncios sin m².
+    `size_m2 >= 10`). La escala es **dinámica**: en cada nivel se recalcula con los valores de
+    las regiones que caen en el encuadre (`escalaVisible`), así al acercar se aprovecha todo el
+    rango de colores y se ven mejor los contrastes locales; la leyenda muestra esos tramos y la
+    nota «tramos por cuantiles de la zona visible» (en CCAA, todo el país). El inset de
+    Canarias usa la escala global de su nivel. Gris = sin datos. Tooltip con €/m², nº de
+    anuncios, precio medio y (si falta) anuncios sin m².
   - `mapa_precios.py` agrega los anuncios (misma consulta filtrada a < 10.000 €, cache 300 s) por
     CCAA/provincia/municipio/CP. Provincias y CCAA usan tablas INE fijas de `mapa_precios.py`;
     los municipios se casan por nombre con el atlas en `data/mun_ids.json`

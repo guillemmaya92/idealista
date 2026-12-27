@@ -121,6 +121,7 @@ def test_pagina_mapa_y_geo():
     assert "mun-${id}.json" in html and "cp-${id}.json" in html
     assert "d3.zoom()" in html and "d3.geoMercator" in html and "fitExtent" in html
     assert "K_PROV" in html and "K_MUN" in html and "K_CP" in html  # capa de detalle global por zoom
+    assert "escalaVisible" in html and "aplicarCapaNivel" in html  # escala de color dinamica por zona visible
 
 
 def test_endpoint_mapa_precios_y_geo(monkeypatch):

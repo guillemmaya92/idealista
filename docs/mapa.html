@@ -92,8 +92,10 @@ let FE = null;           // {ccaa: [...], provincias: [...]}
 let vista = "peninsula";
 let nivel = "ccaa";
 let escalaBase = null, escalaProv = null, escalaMun = null, escalaCp = null;
+let escalaActual = null;
 let foco = { ccaa: null, prov: null, mun: null };
 let firma = { prov: "", mun: "", cp: "", tierra: "" };
+let firmaEscala = { prov: "", mun: "", cp: "" };
 let transformActual = d3.zoomIdentity;
 let zoom = null;
 let tweenId = 0, mapaTimer = 0, mapaToken = 0;
@@ -244,9 +246,9 @@ function proyeccionActual() {
   return vista === "canarias" ? proyCan : proyPen;
 }
 
-function rectVista() {
+function rectVista(margenPx = MARGEN_VISTA) {
   const t = transformActual;
-  const margen = MARGEN_VISTA / t.k;
+  const margen = margenPx / t.k;
   return {
     x0: (0 - t.x) / t.k - margen, x1: (W - t.x) / t.k + margen,
     y0: (0 - t.y) / t.k - margen, y1: (H - t.y) / t.k + margen,
@@ -306,18 +308,61 @@ async function cargarCpDe(provIds) {
 // ---------------------------------------------------------------------------
 // Escala de color y leyenda
 // ---------------------------------------------------------------------------
+function crearEscalaDe(valores) {
+  const v = (valores || []).filter(x => x != null && isFinite(x)).sort(d3.ascending);
+  if (!v.length) return null;
+  const pasos = Math.min(COLORES.length, Math.max(2, new Set(v).size));
+  return d3.scaleQuantile().domain(v).range(COLORES.slice(0, pasos));
+}
+
 function crearEscala(stats) {
-  const valores = (stats || []).filter(s => s && s.eur_m2 != null).map(s => s.eur_m2).sort(d3.ascending);
-  if (!valores.length) return null;
-  const pasos = Math.min(COLORES.length, Math.max(2, new Set(valores).size));
-  return d3.scaleQuantile().domain(valores).range(COLORES.slice(0, pasos));
+  return crearEscalaDe((stats || []).filter(s => s && s.eur_m2 != null).map(s => s.eur_m2));
+}
+
+/** Escala dinamica: cuantiles solo con los valores de las regiones que se ven en el encuadre. */
+function escalaVisible(feats, statFn, respaldo) {
+  const r = rectVista(0);
+  const vals = [];
+  for (const f of feats) {
+    const s = statFn(f);
+    if (s && s.eur_m2 != null && intersectaVista(f, r)) vals.push(s.eur_m2);
+  }
+  return crearEscalaDe(vals) || respaldo;
+}
+
+function firmaDeEscala(escala) {
+  return escala ? escala.quantiles().map(v => Math.round(v * 100)).join(",") + "|" + escala.range().join(",") : "sin";
+}
+
+function aplicarEscala(grupo, statFn, escala) {
+  grupo.selectAll("path.region").attr("fill", f => {
+    const s = statFn(f);
+    return s && s.eur_m2 != null && escala ? escala(s.eur_m2) : COLOR_SIN;
+  });
+}
+
+/** Pinta o reescala la capa activa: la escala se recalcula con los valores visibles. */
+function aplicarCapaNivel(clave, grupo, feats, statFn, respaldo, pistaFn, clicFn) {
+  const escala = escalaVisible(feats, statFn, respaldo);
+  escalaActual = escala;
+  const fE = firmaDeEscala(escala);
+  const prefijo = clave === "prov" ? "p|" : clave === "mun" ? "m|" : "c|";
+  const fD = prefijo + feats.map(f => f.id).join(",");
+  if (firma[clave] !== fD) {
+    pintarCapa(grupo, feats, statFn, escala, pistaFn, clicFn);
+    firma[clave] = fD;
+    firmaEscala[clave] = fE;
+  } else if (firmaEscala[clave] !== fE) {
+    aplicarEscala(grupo, statFn, escala);
+    firmaEscala[clave] = fE;
+  }
 }
 
 function fmtEur(v) {
   return fmt1(v).replace(",0", "");
 }
 
-function dibujarLeyenda(escala) {
+function dibujarLeyenda(escala, nota) {
   gLeyenda.selectAll("*").remove();
   const y = H - 78;
   gLeyenda.append("text").attr("x", 12).attr("y", y + 9).attr("font-size", 11).attr("font-weight", "bold")
@@ -338,7 +383,7 @@ function dibujarLeyenda(escala) {
   });
   if (colores.length) {
     gLeyenda.append("text").attr("x", 12).attr("y", y + 36).attr("font-size", 10).attr("fill", "#666")
-      .text("tramos por cuantiles de la capa mostrada (todo el país)");
+      .text(nota || "tramos por cuantiles de la zona visible");
   }
   gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 10).attr("rx", 2)
     .attr("fill", COLOR_SIN);
@@ -438,6 +483,8 @@ function actualizarVisibilidad() {
 function dibujarBase() {
   for (const [clave, g] of [["prov", gProv], ["mun", gMun], ["cp", gCp], ["tierra", gTierra]]) limpiarCapa(clave, g);
   firma = { prov: "", mun: "", cp: "", tierra: "" };
+  firmaEscala = { prov: "", mun: "", cp: "" };
+  escalaActual = escalaBase;
   foco = { ccaa: null, prov: null, mun: null };
   actualizarVisibilidad();
   pintarCapa(gBase, featuresBase(), statCcaa, escalaBase,
@@ -517,6 +564,7 @@ async function actualizarMapa() {
   actualizarVisibilidad();
 
   if (nivel === "ccaa") {
+    escalaActual = escalaBase;
     limpiarCapa("prov", gProv);
     limpiarCapa("mun", gMun);
     limpiarCapa("cp", gCp);
@@ -544,13 +592,9 @@ async function actualizarMapa() {
   }
 
   if (nivel === "provincias") {
-    const firmaP = "p|" + idsProv.join(",");
-    if (firma.prov !== firmaP) {
-      pintarCapa(gProv, provs, statProv, escalaProv,
-        "Acerca o haz clic para ver sus municipios",
-        f => animarZoom(transformPara(f, K_MUN)));
-      firma.prov = firmaP;
-    }
+    aplicarCapaNivel("prov", gProv, provs, statProv, escalaProv,
+      "Acerca o haz clic para ver sus municipios",
+      f => animarZoom(transformPara(f, K_MUN)));
     limpiarCapa("mun", gMun);
     limpiarCapa("cp", gCp);
     foco = { ccaa: fCcaa, prov: fProv, mun: null };
@@ -562,14 +606,10 @@ async function actualizarMapa() {
   if (nivel === "municipios") {
     const featsMun = await cargarMunicipiosDe(idsProv);
     if (token !== mapaToken) return;
-    const firmaM = "m|" + idsProv.join(",");
-    if (firma.mun !== firmaM) {
-      pintarCapa(gMun, featsMun, statMun, escalaMun,
-        f => (IDX.cpMun.get(String(f.id)) || []).length
-          ? "Acerca o haz clic para ver sus códigos postales" : "Sin códigos postales con datos",
-        f => { if ((IDX.cpMun.get(String(f.id)) || []).length) animarZoom(transformPara(f, K_CP)); });
-      firma.mun = firmaM;
-    }
+    aplicarCapaNivel("mun", gMun, featsMun, statMun, escalaMun,
+      f => (IDX.cpMun.get(String(f.id)) || []).length
+        ? "Acerca o haz clic para ver sus códigos postales" : "Sin códigos postales con datos",
+      f => { if ((IDX.cpMun.get(String(f.id)) || []).length) animarZoom(transformPara(f, K_CP)); });
     limpiarCapa("cp", gCp);
     const fMun = featsMun.length ? elegirFeature(featsMun, cx, cy) : null;
     foco = { ccaa: fCcaa, prov: fProv, mun: fMun };
@@ -581,11 +621,7 @@ async function actualizarMapa() {
   // ---- codigos postales: todos los CP de las provincias visibles -----------
   const featsCp = await cargarCpDe(idsProv);
   if (token !== mapaToken) return;
-  const firmaC = "c|" + idsProv.join(",");
-  if (firma.cp !== firmaC) {
-    pintarCapa(gCp, featsCp, statCp, escalaCp, () => "", null);
-    firma.cp = firmaC;
-  }
+  aplicarCapaNivel("cp", gCp, featsCp, statCp, escalaCp, () => "", null);
   let fMun = null;
   try {
     const featsMun = await cargarMunicipiosDe(idsProv);
@@ -600,7 +636,6 @@ async function actualizarMapa() {
 // Cabecera: subtitulo, migas y leyenda
 // ---------------------------------------------------------------------------
 function actualizarCabecera() {
-  const escalas = { ccaa: escalaBase, provincias: escalaProv, municipios: escalaMun, cp: escalaCp };
   let total = 0;
   for (const x of IDX.por.ccaa.values()) total += x.n || 0;
   const textos = {
@@ -610,7 +645,8 @@ function actualizarCabecera() {
     cp: "Códigos postales",
   };
   subtitulo.text(textos[nivel]);
-  dibujarLeyenda(escalas[nivel]);
+  dibujarLeyenda(escalaActual || escalaBase,
+    nivel === "ccaa" ? "tramos por cuantiles de todo el país" : "tramos por cuantiles de la zona visible");
   pintarMigas();
 }
 
