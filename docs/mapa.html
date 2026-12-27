@@ -57,7 +57,7 @@
 
 <script>
 const W = 1000, H = 600;
-const M = { top: 84, right: 16, bottom: 68, left: 16 };
+const M = { top: 70, right: 16, bottom: 68, left: 16 };
 const innerW = W - M.left - M.right, innerH = H - M.top - M.bottom;
 const COLORES = ["#e3edf2", "#bcd3de", "#8db2c6", "#5e8ea8", "#36647f"];
 const COLOR_SIN = "#e9ecee";
@@ -354,7 +354,7 @@ function fmtEur(v) {
   return fmt1(v).replace(",0", "");
 }
 
-function dibujarLeyenda(escala, nota) {
+function dibujarLeyenda(escala) {
   gLeyenda.selectAll("*").remove();
   const y = 18;
   const xTit = W - 452;
@@ -379,8 +379,6 @@ function dibujarLeyenda(escala, nota) {
     .attr("fill", COLOR_SIN).attr("stroke", "#c3ced6").attr("stroke-width", 0.8);
   gLeyenda.append("text").attr("x", x + 13).attr("y", y + 25).attr("text-anchor", "middle")
     .attr("font-size", 11).attr("fill", "#555").text("sin datos");
-  gLeyenda.append("text").attr("x", xTit).attr("y", y + 44).attr("font-size", 10).attr("fill", "#8a959e")
-    .text(nota || "tramos por cuantiles de la zona visible");
 }
 
 // ---------------------------------------------------------------------------
@@ -633,8 +631,7 @@ function actualizarCabecera() {
     cp: "Códigos postales",
   };
   subtitulo.text(textos[nivel]);
-  dibujarLeyenda(escalaActual || escalaBase,
-    nivel === "ccaa" ? "tramos por cuantiles de todo el país" : "tramos por cuantiles de la zona visible");
+  dibujarLeyenda(escalaActual || escalaBase);
   pintarMigas();
 }
 
