@@ -117,8 +117,10 @@ def test_pagina_mapa_y_geo():
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert "/api/mapa_precios" in html and "data/mapa_precios.json" in html
-    assert "ccaa.json" in html and "mun-${estado.provincia}.json" in html and "cp-${estado.provincia}.json" in html
-    assert "d3.zoom" in html and "d3.geoMercator" in html and "Canarias" in html
+    assert "ccaa.json" in html and "provincias.json" in html and "Canarias" in html
+    assert "mun-${provId}.json" in html and "cp-${prov}.json" in html
+    assert "d3.zoom()" in html and "d3.geoMercator" in html and "fitExtent" in html
+    assert "UMBRAL_PROV" in html and "UMBRAL_MUN" in html and "UMBRAL_CP" in html  # niveles por zoom
 
 
 def test_endpoint_mapa_precios_y_geo(monkeypatch):

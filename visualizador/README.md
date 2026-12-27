@@ -52,12 +52,18 @@ La provincia sale de la columna `province` de la tabla, que está rellena en tod
 
 - **`/mapa-precios` mapa D3 de €/m² por nivel geográfico** (`GET /api/mapa_precios`,
   geometrías en `GET /geo/<nombre>`):
-  - Empieza en comunidades autónomas; al hacer clic en una región baja de nivel: CCAA →
-    provincias → municipios → códigos postales (del municipio elegido). Las migas y «Subir un
-    nivel» permiten volver; rueda del ratón desplaza/amplía el nivel actual. Canarias se dibuja
-    en un recuadro aparte para que la península llene el mapa.
+  - Es un zoom continuo sobre el mapa completo de España (península + Baleares; Canarias en un
+    recuadro que al pulsarlo pasa a ser el mapa principal, botón «Toda España» para volver).
+    La rueda del ratón acerca y arrastra; el clic en una región anima el zoom hasta ella.
+  - Al acercarse, el detalle «trasciende» por capas superpuestas sobre el mismo mapa: la capa
+    base son CCAA; cuando la comunidad bajo el centro ocupa ≥55 % del ancho visible se dibujan
+    encima sus provincias; cuando la provincia ocupa ≥75 % sus municipios; cuando el municipio
+    ocupa ≥30 % sus códigos postales (umbrales `UMBRAL_PROV/MUN/CP` en el template). Al alejar
+    las capas se retiran solas; subtítulo, migas y leyenda siguen siempre al nivel más
+    detallado visible. `elegirFeature` usa el centro del encuadre y, si cae en el mar, la
+    región que más ocupa de la vista.
   - Color por cuantiles de €/m² (media de `price_amount / size_m2` de cada anuncio, con
-    `size_m2 >= 10`) del nivel mostrado; gris = sin datos. Tooltip con €/m², nº de anuncios,
+    `size_m2 >= 10`) con una escala por capa; gris = sin datos. Tooltip con €/m², nº de anuncios,
     precio medio y (si falta) anuncios sin m².
   - `mapa_precios.py` agrega los anuncios (misma consulta filtrada a < 10.000 €, cache 300 s) por
     CCAA/provincia/municipio/CP. Provincias y CCAA usan tablas INE fijas de `mapa_precios.py`;
