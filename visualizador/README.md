@@ -53,7 +53,7 @@ La provincia sale de la columna `province` de la tabla, que está rellena en tod
 - **`/mapa-precios` mapa D3 de €/m² por nivel geográfico** (`GET /api/mapa_precios`,
   geometrías en `GET /geo/<nombre>`):
   - Es un zoom continuo sobre el mapa completo de España (península + Baleares; Canarias en un
-    recuadro que al pulsarlo pasa a ser el mapa principal, botón «Toda España» para volver).
+    recuadro que al pulsarlo pasa a ser el mapa principal; la miga «España» vuelve al país).
     La rueda del ratón acerca y arrastra; el clic en una región anima el zoom hasta ella.
   - La capa de detalle cambia para **todo el país a la vez** según el nivel de zoom (umbrales
     `K_PROV=1.8`, `K_MUN=4.5`, `K_CP=14` en el template): por debajo de 1.8 se ven las CCAA;

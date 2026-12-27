@@ -20,12 +20,6 @@
   .crumbs button:hover { background: #eef3f6; }
   .crumbs .actual { color: #1f2a33; font-weight: bold; cursor: default; }
   .crumbs .sep { color: #b4c0c9; }
-  .hint { color: #8a959e; font-size: 12px; margin-left: auto; }
-  .controls button.nivel { font: inherit; cursor: pointer; color: #477794; background: #fff;
-    border: 1px solid #dbe2e8; padding: 6px 12px; border-radius: 8px;
-    transition: border-color .15s, background-color .15s; }
-  .controls button.nivel:hover:not(:disabled) { border-color: #477794; background: #f3f7f9; }
-  .controls button.nivel:disabled { opacity: .45; cursor: default; }
   .actions { margin-top: 8px; font-size: 13px; }
   .actions button { font: inherit; cursor: pointer; border: 1px solid #477794; background: #fff; color: #477794; padding: 5px 12px; border-radius: 4px; }
   .actions button:hover { background: #477794; color: #fff; }
@@ -50,8 +44,6 @@
   <div id="ui" hidden>
     <div class="controls">
       <nav class="crumbs" id="migas" aria-label="Zona del mapa"></nav>
-      <span class="hint">rueda: acercar · arrastrar: mover · clic en una región: ir a ella</span>
-      <button class="nivel" id="reset" type="button">Toda España</button>
     </div>
   </div>
   <div id="chart"></div>
@@ -417,13 +409,9 @@ function crearLienzo() {
   gMensaje = svg.append("g");
   gLeyenda = svg.append("g");
   const cap = svg.append("g").attr("font-size", 11);
-  [["Fuente", ": Idealista (datos en Supabase)"],
-   ["Notas", ": €/m² = precio mensual / m² de cada anuncio · la rueda del ratón acerca y cambia la capa de detalle de todo el país (CCAA → provincias → municipios → códigos postales)"]]
-    .forEach(([bold, rest], i) => {
-      const t = cap.append("text").attr("x", 12).attr("y", H - 30 + i * 16);
-      t.append("tspan").attr("font-weight", "bold").text(bold);
-      t.append("tspan").text(rest);
-    });
+  const t = cap.append("text").attr("x", 12).attr("y", H - 30);
+  t.append("tspan").attr("font-weight", "bold").text("Fuente");
+  t.append("tspan").text(": Idealista");
 
   zoom = d3.zoom().scaleExtent([1, ZOOM_MAX])
     .on("start", ev => { if (ev.sourceEvent) tweenId++; })   // si el usuario toma el control, corta la animacion
@@ -687,7 +675,6 @@ function pintarMigas() {
       nav.appendChild(b);
     }
   });
-  document.getElementById("reset").disabled = enEspana;
 }
 
 // ---------------------------------------------------------------------------
@@ -803,9 +790,6 @@ async function prepararGeo() {
     document.getElementById("actions").hidden = false;
     document.getElementById("link-grafico").href = ORIGEN === "api" ? "/grafico" : "index.html";
     if (ORIGEN !== "api") document.getElementById("link-panel").style.display = "none";
-    document.getElementById("reset").addEventListener("click", () => {
-      if (vista !== "peninsula") verVista("peninsula"); else animarZoom(d3.zoomIdentity);
-    });
     document.getElementById("dl-svg").addEventListener("click", descargarSvg);
     crearLienzo();
     verVista("peninsula");
