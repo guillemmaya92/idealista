@@ -55,13 +55,15 @@ La provincia sale de la columna `province` de la tabla, que está rellena en tod
   - Es un zoom continuo sobre el mapa completo de España (península + Baleares; Canarias en un
     recuadro que al pulsarlo pasa a ser el mapa principal, botón «Toda España» para volver).
     La rueda del ratón acerca y arrastra; el clic en una región anima el zoom hasta ella.
-  - Al acercarse, el detalle «trasciende» por capas superpuestas sobre el mismo mapa: la capa
-    base son CCAA; cuando la comunidad bajo el centro ocupa ≥55 % del ancho visible se dibujan
-    encima sus provincias; cuando la provincia ocupa ≥75 % sus municipios; cuando el municipio
-    ocupa ≥30 % sus códigos postales (umbrales `UMBRAL_PROV/MUN/CP` en el template). Al alejar
-    las capas se retiran solas; subtítulo, migas y leyenda siguen siempre al nivel más
-    detallado visible. `elegirFeature` usa el centro del encuadre y, si cae en el mar, la
-    región que más ocupa de la vista.
+  - La capa de detalle cambia para **todo el país a la vez** según el nivel de zoom (umbrales
+    `K_PROV=1.8`, `K_MUN=4.5`, `K_CP=14` en el template): por debajo de 1.8 se ven las CCAA;
+    al pasar de 1.8 todo el mapa visible pasa a provincias; al pasar de 4.5 todo el mapa
+    visible pasa a municipios; al pasar de 14 todo el mapa visible pasa a códigos postales
+    (municipios y CP se cargan para todas las provincias que caen en el encuadre, no solo la
+    del centro; al alejar las capas se retiran solas). El mapa está recortado a su recuadro
+    (`clip-map`), de modo que las regiones ampliadas no tapan título ni leyenda. Subtítulo,
+    leyenda (escala global del nivel) y migas siguen al nivel; las migas indican la CCAA,
+    provincia y municipio bajo el centro (`elegirFeature`).
   - Color por cuantiles de €/m² (media de `price_amount / size_m2` de cada anuncio, con
     `size_m2 >= 10`) con una escala por capa; gris = sin datos. Tooltip con €/m², nº de anuncios,
     precio medio y (si falta) anuncios sin m².
