@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -185,7 +187,7 @@ def _sin_supabase(monkeypatch):
 
 
 def test_generar_web_estatica_modo_snapshot(monkeypatch, tmp_path):
-    from idealista_viz import precios
+    from idealista_viz import mapa_precios, precios
 
     mod = _cargar_generador()
     _sin_supabase(monkeypatch)
@@ -196,22 +198,38 @@ def test_generar_web_estatica_modo_snapshot(monkeypatch, tmp_path):
         "cities": [{"name": "Madrid", "province": "Madrid", "n": 2}],
     })
     monkeypatch.setattr(precios, "anuncios", lambda: [{"id": 1, "price": 900.0, "city": "Madrid"}])
+    geo = tmp_path / "geo_origen"
+    geo.mkdir()
+    (geo / "ccaa.json").write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
+    monkeypatch.setattr(mapa_precios, "GEO_DIR", geo)
+    monkeypatch.setattr(mapa_precios, "estadisticas", lambda **k: {
+        "ccaa": [{"id": "13", "nombre": "Comunidad de Madrid", "n": 1}],
+        "provincias": [], "municipios": [], "cp": [],
+    })
 
-    resumen = mod.generar(tmp_path)
+    docs = tmp_path / "docs"
+    resumen = mod.generar(docs)
 
     assert resumen["modo"] == "snapshot"
     assert resumen["provincias"] == 1 and resumen["municipios"] == 1 and resumen["anuncios"] == 1
-    assert (tmp_path / ".nojekyll").is_file()
-    filtros = (tmp_path / "data" / "filtros.json").read_text(encoding="utf-8")
+    assert resumen["geo_ficheros"] == 1
+    assert (docs / ".nojekyll").is_file()
+    filtros = (docs / "data" / "filtros.json").read_text(encoding="utf-8")
     assert '"default_max":3000' in filtros and '"total":2' in filtros
-    assert '"city":"Madrid"' in (tmp_path / "data" / "anuncios.json").read_text(encoding="utf-8")
-    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert '"city":"Madrid"' in (docs / "data" / "anuncios.json").read_text(encoding="utf-8")
+    mapa = json.loads((docs / "data" / "mapa_precios.json").read_text(encoding="utf-8"))
+    assert mapa["ccaa"][0]["id"] == "13"
+    assert (docs / "data" / "geo" / "ccaa.json").is_file()
+    html = (docs / "index.html").read_text(encoding="utf-8")
     assert 'src="config.js"' not in html and "data/filtros.json" in html
-    assert not (tmp_path / "config.js").exists()
+    assert "mapa.html" in html  # enlace al mapa
+    mapa_html = (docs / "mapa.html").read_text(encoding="utf-8")
+    assert "data/mapa_precios.json" in mapa_html and "d3.geoMercator" in mapa_html
+    assert not (docs / "config.js").exists()
 
 
 def test_generar_web_estatica_modo_supabase(monkeypatch, tmp_path):
-    from idealista_viz import precios
+    from idealista_viz import mapa_precios, precios
 
     mod = _cargar_generador()
     monkeypatch.setattr(mod, "load_dotenv", lambda *a, **k: None)
@@ -219,12 +237,14 @@ def test_generar_web_estatica_modo_supabase(monkeypatch, tmp_path):
     monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-de-prueba")
     monkeypatch.setattr(precios, "filtros", lambda: {"total": 0, "provinces": [], "cities": []})
     monkeypatch.setattr(precios, "anuncios", lambda: [])
+    monkeypatch.setattr(mapa_precios, "estadisticas", lambda **k: {"ccaa": [], "provincias": [], "municipios": [], "cp": []})
 
-    resumen = mod.generar(tmp_path)
+    docs = tmp_path / "docs"
+    resumen = mod.generar(docs)
 
     assert resumen["modo"] == "supabase"
-    config = (tmp_path / "config.js").read_text(encoding="utf-8")
+    config = (docs / "config.js").read_text(encoding="utf-8")
     assert 'window.SUPABASE_ANON = {"url":"https://demo.supabase.co","key":"anon-de-prueba"}' in config
-    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    html = (docs / "index.html").read_text(encoding="utf-8")
     assert '<script src="config.js"></script>' in html
     assert html.index('src="config.js"') < html.index("d3@7")  # se carga antes de D3/grafico

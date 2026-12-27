@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Precio por m² en España</title>
+<style>
+  body { margin: 0; padding: 16px; font-family: Arial, Helvetica, sans-serif; background: #fff; color: #000; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  #chart svg { width: 100%; height: auto; display: block; }
+  #msg { margin: 24px 0; color: #666; }
+  #msg.error { color: #b00020; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center;
+    padding: 12px 14px; margin-bottom: 10px; font-size: 13px;
+    background: #fbfcfd; border: 1px solid #e6eaee; border-radius: 10px; }
+  .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .crumbs button { font: inherit; cursor: pointer; border: none; background: none; color: #477794;
+    padding: 2px 4px; border-radius: 4px; font-size: 13px; }
+  .crumbs button:hover { background: #eef3f6; }
+  .crumbs .actual { color: #1f2a33; font-weight: bold; cursor: default; }
+  .crumbs .sep { color: #b4c0c9; }
+  .controls button.nivel { margin-left: auto; font: inherit; cursor: pointer; color: #477794; background: #fff;
+    border: 1px solid #dbe2e8; padding: 7px 13px; border-radius: 8px;
+    transition: border-color .15s, background-color .15s; }
+  .controls button.nivel:hover:not(:disabled) { border-color: #477794; background: #f3f7f9; }
+  .controls button.nivel:disabled { opacity: .45; cursor: default; }
+  .actions { margin-top: 8px; font-size: 13px; }
+  .actions button { font: inherit; cursor: pointer; border: 1px solid #477794; background: #fff; color: #477794; padding: 5px 12px; border-radius: 4px; }
+  .actions button:hover { background: #477794; color: #fff; }
+  .actions a { color: #477794; margin-left: 12px; }
+  #tip { position: fixed; z-index: 10; pointer-events: none; display: none; background: #fff; border: 1px solid #ccc;
+         border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.18); padding: 8px 10px; font-size: 12px; max-width: 280px; line-height: 1.4; }
+  #tip b { font-size: 15px; }
+  #tip .t { font-weight: bold; margin-bottom: 2px; }
+  #tip .m { color: #666; }
+  #tip .l { color: #477794; margin-top: 3px; }
+  path.region { stroke: #fff; stroke-width: .5; vector-effect: non-scaling-stroke; }
+  path.region.drill { cursor: pointer; }
+  path.region.drill:hover { stroke: #1f2a33; stroke-width: 1.4; }
+  path.region.sin-datos { cursor: default; }
+  path.region.sin-datos.drill:hover { stroke: #9aa7b0; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+</head>
+<body>
+<div class="wrap">
+  <div id="msg">Cargando datos…</div>
+  <div id="ui" hidden>
+    <div class="controls">
+      <nav class="crumbs" id="migas" aria-label="Nivel del mapa"></nav>
+      <button class="nivel" id="subir" type="button">‹ Subir un nivel</button>
+    </div>
+  </div>
+  <div id="chart"></div>
+  <div class="actions" id="actions" hidden>
+    <button id="dl-svg" type="button">Descargar SVG</button>
+    <a id="link-grafico" href="/grafico">Ver gráfico de precios</a>
+    <a id="link-panel" href="/">Volver al panel</a>
+  </div>
+</div>
+<div id="tip"></div>
+
+<script>
+const W = 1000, H = 640;
+const M = { top: 84, right: 16, bottom: 108, left: 16 };
+const COLORES = ["#e3edf2", "#bcd3de", "#8db2c6", "#5e8ea8", "#36647f"];
+const COLOR_SIN = "#e9ecee";
+const MAX_NIVEL = 3;   // ccaa -> provincias -> municipios -> cp
+
+// Numeros en formato espanol (1.647)
+const es = d3.formatLocale({ decimal: ",", thousands: ".", grouping: [3], currency: ["", "€"] });
+const fmt = es.format(",.0f"), fmt1 = es.format(",.1f");
+
+let ORIGEN = "api";     // "api" (Flask) | "snapshot" (GitHub Pages: data/*.json + data/geo/)
+let GEO = "/geo/";
+let IDX = null;          // indices de estadisticas
+let svgSel, svg, gMapa, gInset, titulo, subtitulo, gLeyenda, gMensaje;
+let proyeccion = null, path = null, zoom = null;
+let renderToken = 0;
+const geoCache = new Map();
+const tip = d3.select("#tip");
+const estado = { nivel: "ccaa", ccaa: null, provincia: null, municipio: null,
+                 nCcaa: "", nProvincia: "", nMunicipio: "" };
+
+// ---------------------------------------------------------------------------
+// Datos
+// ---------------------------------------------------------------------------
+async function leerJson(resp, url) {
+  const texto = await resp.text();
+  let data = null;
+  try { data = texto ? JSON.parse(texto) : null; } catch (_) { throw new Error(`respuesta no valida de ${url}`); }
+  if (!resp.ok) throw new Error((data && data.error) || `${resp.status} ${resp.statusText}`);
+  return data;
+}
+
+async function cargarEstadisticas() {
+  try {
+    const resp = await fetch("data/mapa_precios.json");
+    if (resp.ok) {
+      ORIGEN = "snapshot";
+      GEO = "data/geo/";
+      return leerJson(resp, "data/mapa_precios.json");
+    }
+  } catch (err) {
+    console.warn("sin snapshot estatico, se usa el servidor Flask:", err.message);
+  }
+  ORIGEN = "api";
+  GEO = "/geo/";
+  return leerJson(await fetch("/api/mapa_precios"), "/api/mapa_precios");
+}
+
+function indexar(datos) {
+  const por = { ccaa: new Map(), provincias: new Map(), municipios: new Map(), cp: new Map() };
+  for (const nivel of Object.keys(por)) {
+    for (const x of datos[nivel] || []) por[nivel].set(x.id, x);
+  }
+  const cpMun = new Map();
+  for (const x of datos.cp || []) {
+    if (!x.municipio) continue;
+    if (!cpMun.has(x.municipio)) cpMun.set(x.municipio, []);
+    cpMun.get(x.municipio).push(x);
+  }
+  return { por, cpMun };
+}
+
+function cargarGeo(nombre) {
+  if (!geoCache.has(nombre)) {
+    const p = fetch(GEO + nombre).then(r => leerJson(r, GEO + nombre));
+    p.catch(() => geoCache.delete(nombre));
+    geoCache.set(nombre, p);
+  }
+  return geoCache.get(nombre);
+}
+
+async function featuresNivel() {
+  if (estado.nivel === "ccaa") {
+    return (await cargarGeo("ccaa.json")).features;
+  }
+  if (estado.nivel === "provincias") {
+    const gj = await cargarGeo("provincias.json");
+    return gj.features.filter(f => f.properties.ccaa === estado.ccaa);
+  }
+  if (estado.nivel === "municipios") {
+    return (await cargarGeo(`mun-${estado.provincia}.json`)).features;
+  }
+  // codigos postales: anillos del municipio elegido (fichero de su provincia)
+  const anillos = await cargarGeo(`cp-${estado.provincia}.json`);
+  const features = [];
+  for (const x of IDX.cpMun.get(estado.municipio) || []) {
+    const rings = anillos[x.id];
+    if (!rings || !rings.length) continue;
+    features.push({
+      type: "Feature", id: x.id, properties: { name: x.id },
+      geometry: { type: "MultiPolygon", coordinates: rings.map(r => [r]) },
+    });
+  }
+  return features;
+}
+
+function statDe(feature) {
+  if (estado.nivel === "cp") return IDX.por.cp.get(String(feature.id));
+  return IDX.por[estado.nivel].get(String(feature.id));
+}
+
+function drillable(feature) {
+  if (estado.nivel === "ccaa" || estado.nivel === "provincias") return true;
+  if (estado.nivel === "municipios") return Boolean((IDX.cpMun.get(String(feature.id)) || []).length);
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Escala de color y leyenda
+// ---------------------------------------------------------------------------
+function crearEscala(stats) {
+  const valores = stats.filter(s => s && s.eur_m2 != null).map(s => s.eur_m2).sort(d3.ascending);
+  if (!valores.length) return null;
+  const pasos = Math.min(COLORES.length, Math.max(2, new Set(valores).size));
+  return d3.scaleQuantile().domain(valores).range(COLORES.slice(0, pasos));
+}
+
+function fmtEur(v) {
+  return fmt1(v).replace(",0", "");
+}
+
+function dibujarLeyenda(escala) {
+  gLeyenda.selectAll("*").remove();
+  const y = H - 78;
+  gLeyenda.append("text").attr("x", 12).attr("y", y + 9).attr("font-size", 11).attr("font-weight", "bold")
+    .attr("fill", "#444").text("€/m²");
+  let x = 52;
+  const colores = escala ? escala.range() : [];
+  const umbrales = escala ? escala.quantiles() : [];
+  colores.forEach((c, i) => {
+    gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 10).attr("rx", 2).attr("fill", c);
+    const etiqueta = colores.length === 1 ? `≈ ${fmtEur(umbrales[0] ?? 0)}`
+      : i === 0 ? `≤ ${fmtEur(umbrales[0])}`
+      : i === colores.length - 1 ? `> ${fmtEur(umbrales[umbrales.length - 1])}`
+      : `${fmtEur(umbrales[i - 1])}–${fmtEur(umbrales[i])}`;
+    gLeyenda.append("text").attr("x", x).attr("y", y + 22).attr("font-size", 10).attr("fill", "#666").text(etiqueta);
+    x += 26 + 8;
+  });
+  if (colores.length) {
+    gLeyenda.append("text").attr("x", 12).attr("y", y + 36).attr("font-size", 10).attr("fill", "#666")
+      .text("tramos por cuantiles del nivel mostrado");
+  }
+  gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 10).attr("rx", 2)
+    .attr("fill", COLOR_SIN);
+  gLeyenda.append("text").attr("x", x).attr("y", y + 22).attr("font-size", 10).attr("fill", "#666").text("sin datos");
+}
+
+// ---------------------------------------------------------------------------
+// Dibujo
+// ---------------------------------------------------------------------------
+function crearLienzo() {
+  d3.select("#chart").selectAll("*").remove();
+  svg = d3.select("#chart").append("svg").attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("font-family", "Arial, Helvetica, sans-serif");
+  svgSel = svg;
+  svg.append("rect").attr("width", W).attr("height", H).attr("fill", "#fff")
+    .on("click", () => { if (estado.nivel !== "ccaa") subirNivel(); else svgSel.call(zoom.transform, d3.zoomIdentity); });
+  titulo = svg.append("text").attr("x", 12).attr("y", 30).attr("font-size", 24).attr("font-weight", "bold")
+    .text("Precio medio del alquiler por m²");
+  subtitulo = svg.append("text").attr("x", 12).attr("y", 56).attr("font-size", 16);
+  gMapa = svg.append("g").attr("class", "mapa");
+  gInset = svg.append("g").attr("class", "mapa-inset");
+  gMensaje = svg.append("g");
+  gLeyenda = svg.append("g");
+  const cap = svg.append("g").attr("font-size", 11);
+  [["Fuente", ": Idealista (datos en Supabase)"],
+   ["Notas", ": €/m² = precio mensual / m² de cada anuncio · clic en una región para bajar de nivel"]]
+    .forEach(([bold, rest], i) => {
+      const t = cap.append("text").attr("x", 12).attr("y", H - 30 + i * 16);
+      t.append("tspan").attr("font-weight", "bold").text(bold);
+      t.append("tspan").text(rest);
+    });
+
+  zoom = d3.zoom().scaleExtent([1, 10]).on("zoom", ev => {
+    gMapa.attr("transform", ev.transform);
+    gInset.attr("transform", ev.transform);
+  });
+  svg.call(zoom).on("dblclick.zoom", null);
+}
+
+let ultimaEscala = null;
+
+function colorDe(s) {
+  if (!s || s.eur_m2 == null || !ultimaEscala) return COLOR_SIN;
+  return ultimaEscala(s.eur_m2);
+}
+
+function esCanarias(f) {
+  if (estado.nivel === "ccaa") return String(f.id) === "05";
+  if (estado.nivel === "provincias") return String(f.id) === "35" || String(f.id) === "38";
+  return false;
+}
+
+function dibujarRegiones(grupo, features, generador) {
+  const puede = f => estado.nivel !== "cp" && drillable(f);
+  grupo.selectAll("path.region").data(features, f => f.id ?? Math.random())
+    .join(
+      enter => enter.append("path").attr("class", "region"),
+      update => update,
+      exit => exit.remove(),
+    )
+    .attr("d", f => generador(f))
+    .attr("fill", f => colorDe(statDe(f)))
+    .classed("drill", puede)
+    .classed("sin-datos", f => !statDe(f))
+    .on("pointerenter", (event, f) => mostrarTip(event, f))
+    .on("pointermove", event => moverTip(event))
+    .on("pointerleave", () => tip.style("display", "none"))
+    .on("click", (event, f) => { event.stopPropagation(); clicRegion(f); });
+}
+
+async function render() {
+  const token = ++renderToken;
+  const msg = document.getElementById("msg");
+  msg.className = "cargando";
+  msg.hidden = false;
+  msg.textContent = "Cargando…";
+  try {
+    const features = await featuresNivel();
+    if (token !== renderToken) return;
+    ultimaEscala = crearEscala(features.map(statDe));
+
+    svgSel.call(zoom.transform, d3.zoomIdentity);
+    // Canarias va en un recuadro aparte para que la peninsula llene el mapa
+    const islas = features.filter(esCanarias);
+    const resto = features.filter(f => !esCanarias(f));
+    const principales = resto.length ? resto : features;
+    proyeccion = d3.geoMercator().fitExtent(
+      [[M.left, M.top], [W - M.right, H - M.bottom]],
+      { type: "FeatureCollection", features: principales },
+    );
+    path = d3.geoPath(proyeccion);
+    dibujarRegiones(gMapa, principales, path);
+
+    if (islas.length && resto.length) {
+      const caja = [[W - 292, H - 204], [W - 34, H - 116]];
+      const proyIslas = d3.geoMercator().fitExtent(caja, { type: "FeatureCollection", features: islas });
+      gInset.selectAll("*").remove();
+      gInset.append("rect").attr("x", caja[0][0] - 8).attr("y", caja[0][1] - 20)
+        .attr("width", caja[1][0] - caja[0][0] + 16).attr("height", caja[1][1] - caja[0][1] + 28)
+        .attr("rx", 6).attr("fill", "none").attr("stroke", "#dbe2e8");
+      gInset.append("text").attr("x", caja[0][0]).attr("y", caja[0][1] - 6)
+        .attr("font-size", 11).attr("fill", "#666").text("Canarias");
+      dibujarRegiones(gInset, islas, d3.geoPath(proyIslas));
+    } else {
+      gInset.selectAll("*").remove();
+    }
+
+    gMensaje.selectAll("*").remove();
+    if (!features.length) {
+      gMensaje.append("text").attr("x", W / 2).attr("y", (M.top + H - M.bottom) / 2)
+        .attr("text-anchor", "middle").attr("font-size", 16).attr("fill", "#909090")
+        .text("Sin códigos postales con datos en este municipio");
+    }
+    dibujarLeyenda(ultimaEscala);
+    pintarCabecera(features.map(statDe));
+    msg.hidden = true;
+  } catch (err) {
+    if (token !== renderToken) return;
+    msg.className = "error";
+    msg.hidden = false;
+    msg.textContent = "Error: " + err.message;
+  }
+}
+
+function pintarCabecera(stats) {
+  const conDatos = stats.filter(s => s && s.n);
+  const anuncios = d3.sum(conDatos, s => s.n);
+  let texto;
+  if (estado.nivel === "ccaa") texto = "Comunidades autónomas · " + fmt(anuncios) + " anuncios";
+  else if (estado.nivel === "provincias") texto = "Provincias de " + estado.nCcaa;
+  else if (estado.nivel === "municipios") texto = "Municipios de " + estado.nProvincia;
+  else texto = "Códigos postales de " + estado.nMunicipio;
+  subtitulo.text(texto);
+  pintarMigas();
+}
+
+function pintarMigas() {
+  const nav = document.getElementById("migas");
+  nav.innerHTML = "";
+  const migas = [["España", estado.nivel !== "ccaa", () => irA("ccaa")]];
+  if (estado.ccaa) migas.push([estado.nCcaa, estado.nivel !== "provincias", () => irA("provincias", { ccaa: estado.ccaa, nCcaa: estado.nCcaa })]);
+  if (estado.provincia) migas.push([estado.nProvincia, estado.nivel !== "municipios", () => irA("municipios", { ccaa: estado.ccaa, nCcaa: estado.nCcaa, provincia: estado.provincia, nProvincia: estado.nProvincia })]);
+  if (estado.municipio) migas.push([estado.nMunicipio, false, null]);
+  migas.forEach(([texto, clickable, accion], i) => {
+    if (i) {
+      const sep = document.createElement("span");
+      sep.className = "sep";
+      sep.textContent = "›";
+      nav.appendChild(sep);
+    }
+    if (clickable && accion) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = texto;
+      b.addEventListener("click", accion);
+      nav.appendChild(b);
+    } else {
+      const s = document.createElement("span");
+      s.className = "actual";
+      s.textContent = texto;
+      nav.appendChild(s);
+    }
+  });
+  document.getElementById("subir").disabled = estado.nivel === "ccaa";
+}
+
+// ---------------------------------------------------------------------------
+// Navegacion entre niveles
+// ---------------------------------------------------------------------------
+function irA(nivel, datos = {}) {
+  estado.nivel = nivel;
+  estado.ccaa = datos.ccaa ?? null;
+  estado.nCcaa = datos.nCcaa ?? "";
+  estado.provincia = nivel === "municipios" || nivel === "cp" ? (datos.provincia ?? estado.provincia) : null;
+  estado.nProvincia = nivel === "municipios" || nivel === "cp" ? (datos.nProvincia ?? estado.nProvincia) : "";
+  estado.municipio = nivel === "cp" ? (datos.municipio ?? null) : null;
+  estado.nMunicipio = nivel === "cp" ? (datos.nMunicipio ?? "") : "";
+  tip.style("display", "none");
+  render();
+}
+
+function subirNivel() {
+  if (estado.nivel === "cp") {
+    irA("municipios", { ccaa: estado.ccaa, nCcaa: estado.nCcaa, provincia: estado.provincia, nProvincia: estado.nProvincia });
+  } else if (estado.nivel === "municipios") {
+    irA("provincias", { ccaa: estado.ccaa, nCcaa: estado.nCcaa });
+  } else if (estado.nivel === "provincias") {
+    irA("ccaa");
+  }
+}
+
+function clicRegion(f) {
+  const id = String(f.id);
+  const nombre = (f.properties && f.properties.name) || id;
+  if (estado.nivel === "ccaa") {
+    irA("provincias", { ccaa: id, nCcaa: nombre });
+  } else if (estado.nivel === "provincias") {
+    irA("municipios", { ccaa: estado.ccaa, nCcaa: estado.nCcaa, provincia: id, nProvincia: nombre });
+  } else if (estado.nivel === "municipios" && drillable(f)) {
+    irA("cp", { ccaa: estado.ccaa, nCcaa: estado.nCcaa, provincia: estado.provincia,
+                nProvincia: estado.nProvincia, municipio: id, nMunicipio: nombre });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tooltip
+// ---------------------------------------------------------------------------
+function mostrarTip(event, f) {
+  const s = statDe(f);
+  const nombre = (f.properties && f.properties.name) || String(f.id);
+  tip.html(`<div class="t" id="tip-nombre"></div><b id="tip-valor"></b>` +
+           `<div class="m" id="tip-detalle"></div><div class="l" id="tip-pista"></div>`);
+  document.getElementById("tip-nombre").textContent = nombre;
+  document.getElementById("tip-valor").textContent = s && s.eur_m2 != null ? `${fmt1(s.eur_m2)} €/m²` : "Sin datos";
+  const detalle = [];
+  if (s && s.n) {
+    detalle.push(`${fmt(s.n)} anuncios`);
+    if (s.precio != null) detalle.push(`${fmt(s.precio)} €/mes de media`);
+    if (s.n_m2 && s.n_m2 < s.n) detalle.push(`${fmt(s.n - s.n_m2)} sin m²`);
+  }
+  document.getElementById("tip-detalle").textContent = detalle.join(" · ");
+  let pista = "";
+  if (estado.nivel === "ccaa") pista = "Clic para ver sus provincias";
+  else if (estado.nivel === "provincias") pista = "Clic para ver sus municipios";
+  else if (estado.nivel === "municipios" && drillable(f)) pista = "Clic para ver sus códigos postales";
+  document.getElementById("tip-pista").textContent = pista;
+  tip.style("display", "block");
+  moverTip(event);
+}
+
+function moverTip(event) {
+  const ancho = 300, alto = 120;
+  const x = Math.min(event.clientX + 14, window.innerWidth - ancho);
+  const y = Math.min(event.clientY + 14, window.innerHeight - alto);
+  tip.style("left", Math.max(4, x) + "px").style("top", Math.max(4, y) + "px");
+}
+
+// ---------------------------------------------------------------------------
+// Descarga
+// ---------------------------------------------------------------------------
+function descargarSvg() {
+  const xml = new XMLSerializer().serializeToString(document.querySelector("#chart svg"));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
+  a.download = "precio_m2_espana.svg";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---------------------------------------------------------------------------
+// Arranque
+// ---------------------------------------------------------------------------
+(async () => {
+  const msg = document.getElementById("msg");
+  try {
+    const datos = await cargarEstadisticas();
+    IDX = indexar(datos);
+    msg.hidden = true;
+    document.getElementById("ui").hidden = false;
+    document.getElementById("actions").hidden = false;
+    document.getElementById("link-grafico").href = ORIGEN === "api" ? "/grafico" : "index.html";
+    if (ORIGEN !== "api") document.getElementById("link-panel").style.display = "none";
+    document.getElementById("subir").addEventListener("click", subirNivel);
+    document.getElementById("dl-svg").addEventListener("click", descargarSvg);
+    crearLienzo();
+    await render();
+  } catch (err) {
+    msg.className = "error";
+    msg.hidden = false;
+    msg.textContent = "Error: " + err.message;
+  }
+})();
+</script>
+</body>
+</html>

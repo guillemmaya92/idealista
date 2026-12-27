@@ -50,6 +50,26 @@ plataforma no necesita la `service_role`. Si no defines `SUPABASE_ANON_KEY` usa 
 
 La provincia sale de la columna `province` de la tabla, que está rellena en todos los anuncios.
 
+- **`/mapa-precios` mapa D3 de €/m² por nivel geográfico** (`GET /api/mapa_precios`,
+  geometrías en `GET /geo/<nombre>`):
+  - Empieza en comunidades autónomas; al hacer clic en una región baja de nivel: CCAA →
+    provincias → municipios → códigos postales (del municipio elegido). Las migas y «Subir un
+    nivel» permiten volver; rueda del ratón desplaza/amplía el nivel actual. Canarias se dibuja
+    en un recuadro aparte para que la península llene el mapa.
+  - Color por cuantiles de €/m² (media de `price_amount / size_m2` de cada anuncio, con
+    `size_m2 >= 10`) del nivel mostrado; gris = sin datos. Tooltip con €/m², nº de anuncios,
+    precio medio y (si falta) anuncios sin m².
+  - `mapa_precios.py` agrega los anuncios (misma consulta filtrada a < 10.000 €, cache 300 s) por
+    CCAA/provincia/municipio/CP. Provincias y CCAA usan tablas INE fijas de `mapa_precios.py`;
+    los municipios se casan por nombre con el atlas en `data/mun_ids.json`
+    (`scripts/construir_geo.py`: normalización + alias + fuzzy; ~94% de los municipios de
+    Idealista; urbanizaciones y playas no son municipio y solo cuentan en los demás niveles).
+  - Geometrías (en `data/geo/`, ~15 MB en 106 ficheros, se cargan por provincia bajo demanda):
+    `ccaa.json` y `provincias.json` (es-atlas 0.6.0, TopoJSON del IGN convertido a GeoJSON),
+    `mun-<prov>.json` (8.131 municipios del IGN) y `cp-<prov>.json` (10.810 códigos postales
+    estimados de dieghernan/codigospostales simplificados a ~55 m, mismo tratamiento que
+    `data/cp_polys.json`). Se regeneran con `uv run python scripts/construir_geo.py`.
+
 ## Publicar el gráfico en GitHub Pages
 
 GitHub Pages solo sirve ficheros estáticos, así que `docs/` lleva una copia del gráfico que
@@ -66,10 +86,12 @@ Se genera con:
 uv run python scripts/generar_web_estatica.py
 ```
 
-Escribe `docs/index.html` (copia de `templates/grafico.html`), `docs/data/*.json`, `docs/.nojekyll`
-y, **solo si el entorno o `.env` tiene `SUPABASE_ANON_KEY`**, `docs/config.js` (la clave anon es
-pública: RLS solo permite lectura). Sin clave anon la página funciona con el snapshot; para
-refrescarlo basta con volver a ejecutar el script y subir `docs/`.
+Escribe `docs/index.html` (copia de `templates/grafico.html`), `docs/mapa.html` (copia de
+`templates/mapa.html`, el mapa de €/m²), `docs/data/*.json` (filtros, anuncios, `mapa_precios.json`),
+`docs/data/geo/` (copia de `data/geo/`), `docs/.nojekyll` y, **solo si el entorno o `.env` tiene
+`SUPABASE_ANON_KEY`**, `docs/config.js` (la clave anon es pública: RLS solo permite lectura). Sin
+clave anon la página funciona con el snapshot; para refrescarlo basta con volver a ejecutar el
+script y subir `docs/`.
 
 En GitHub: *Settings → Pages → Deploy from a branch → main / docs*. URL:
 `https://<usuario>.github.io/<repo>/`.
@@ -99,12 +121,15 @@ visualizador/
     mapa.py        datos del mapa: poligonos proyectados + precio medio por CP
     precios.py     filtros del grafico D3 (provincia/municipio/habitaciones, con cache), selectores
                    (filtros()) y precios del Barcelones para los graficos estaticos
-    app.py         Flask: /, /grafico, /api/mapa, /api/resumen, /api/filtros, /api/anuncios
+    mapa_precios.py agregados de €/m2 por CCAA/provincia/municipio/CP + tablas INE
+    app.py         Flask: /, /grafico, /mapa-precios, /api/mapa, /api/resumen, /api/filtros,
+                   /api/anuncios, /api/mapa_precios, /geo/<nombre>
     cli.py         comando idealista-viz
-    templates/     index.html (panel + mapa) y grafico.html (D3)
-  data/            cp_polys.json (1.130 CP con poligonos simplificados) y cp_geo.json (centroides)
-  scripts/         generar_cp_polys.py, generar_cp_geo.py (regeneran data/), plot_barcelones.py
-                   y generar_web_estatica.py (docs/ para GitHub Pages)
+    templates/     index.html (panel + mapa), grafico.html (D3) y mapa.html (mapa de €/m2)
+  data/            cp_polys.json y cp_geo.json (mapa de Cataluña), mun_ids.json (municipios
+                   casados con el INE) y geo/ (geometrias del mapa de €/m2)
+  scripts/         generar_cp_polys.py, generar_cp_geo.py (regeneran data/), plot_barcelones.py,
+                   construir_geo.py (data/geo + mun_ids) y generar_web_estatica.py (docs/ Pages)
   r/               barcelones.r y plot_original.r
   tests/           pytest (cliente de lectura, mapa y paginas)
 ```

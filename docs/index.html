@@ -60,6 +60,7 @@
   <div id="chart"></div>
   <div class="actions" id="actions" hidden>
     <button id="dl-svg" type="button">Descargar SVG</button>
+    <a id="link-mapa" href="/mapa-precios">Mapa de precios €/m²</a>
     <a href="/">Volver al panel</a>
   </div>
 </div>
@@ -697,7 +698,10 @@ function descargarSvg() {
     document.getElementById("ui").hidden = false;
     document.getElementById("actions").hidden = false;
     // El panel (mapa + tabla) solo existe en el Flask local: fuera en GitHub Pages.
-    if (ORIGEN !== "api") document.querySelector("#actions a").style.display = "none";
+    if (ORIGEN !== "api") {
+      document.querySelector("#actions a[href='/']").style.display = "none";
+      document.getElementById("link-mapa").href = "mapa.html";
+    }
     iniciarControles(data.max, data.default_max);
     crearLienzo();
     document.getElementById("dl-svg").addEventListener("click", descargarSvg);
