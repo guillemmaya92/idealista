@@ -439,7 +439,8 @@ function pintarCapa(grupo, features, statFn, escala, pistaFn, clicFn) {
     })
     .classed("drill", () => Boolean(clicFn))
     .classed("sin-datos", f => !statFn(f))
-    .on("pointerenter", (ev, f) => mostrarTip(ev, f, statFn(f), pistaFn ? pistaFn(f) : ""))
+    .on("pointerenter", (ev, f) => mostrarTip(ev, f, statFn(f),
+      typeof pistaFn === "function" ? pistaFn(f) : (pistaFn || "")))
     .on("pointermove", ev => moverTip(ev))
     .on("pointerleave", () => tip.style("display", "none"))
     .on("click", (ev, f) => { ev.stopPropagation(); if (clicFn) clicFn(f); });
