@@ -86,14 +86,14 @@ const fmt = es.format(",.0f"), fmt1 = es.format(",.1f");
 let ORIGEN = "api";     // "api" (Flask) | "snapshot" (GitHub Pages: data/*.json + data/geo/)
 let GEO = "/geo/";
 let IDX = null, DATOS = null;
-let svgSel, svg, gZoom, gBase, gProv, gMun, gCp, gInset, gLeyenda, gMensaje, titulo, subtitulo;
+let svgSel, svg, gZoom, gBase, gTierra, gProv, gMun, gCp, gInset, gLeyenda, gMensaje, titulo, subtitulo;
 let proyPen = null, proyCan = null, proyInset = null;
 let FE = null;           // {ccaa: [...], provincias: [...]}
 let vista = "peninsula";
 let nivel = "ccaa";
 let escalaBase = null, escalaProv = null, escalaMun = null, escalaCp = null;
 let foco = { ccaa: null, prov: null, mun: null };
-let firma = { prov: "", mun: "", cp: "" };
+let firma = { prov: "", mun: "", cp: "", tierra: "" };
 let transformActual = d3.zoomIdentity;
 let zoom = null;
 let tweenId = 0, mapaTimer = 0, mapaToken = 0;
@@ -290,15 +290,15 @@ async function cargarMunicipiosDe(provIds) {
 
 async function cargarCpDe(provIds) {
   const geos = await Promise.all(provIds.map(id => cargarGeo(`cp-${id}.json`)));
-  const porProv = new Map(provIds.map((id, i) => [String(id), geos[i]]));
   const features = [];
-  for (const x of DATOS.cp) {
-    const rings = porProv.get(String(x.provincia))?.[x.id];
-    if (!rings || !rings.length) continue;
-    features.push({
-      type: "Feature", id: x.id, properties: { name: x.id },
-      geometry: { type: "MultiPolygon", coordinates: rings.map(r => [r]) },
-    });
+  for (let i = 0; i < provIds.length; i++) {
+    for (const [cpId, rings] of Object.entries(geos[i] || {})) {
+      if (!rings || !rings.length) continue;
+      features.push({
+        type: "Feature", id: cpId, properties: { name: cpId },
+        geometry: { type: "MultiPolygon", coordinates: rings.map(r => [r]) },
+      });
+    }
   }
   return features;
 }
@@ -364,6 +364,7 @@ function crearLienzo() {
   gZoom = svg.append("g").attr("clip-path", "url(#clip-mapa)")
     .append("g").attr("class", "mapa-zoom");
   gBase = gZoom.append("g").attr("class", "capa ccaa");
+  gTierra = gZoom.append("g").attr("class", "capa tierra").attr("pointer-events", "none");
   gProv = gZoom.append("g").attr("class", "capa provincias");
   gMun = gZoom.append("g").attr("class", "capa municipios");
   gCp = gZoom.append("g").attr("class", "capa cp");
@@ -425,10 +426,20 @@ function limpiarCapa(clave, grupo) {
   }
 }
 
+/** Solo se ve la capa del nivel actual (mas el fondo neutro de tierra en municipios/CP). */
+function actualizarVisibilidad() {
+  gBase.style("display", nivel === "ccaa" ? null : "none");
+  gProv.style("display", nivel === "provincias" ? null : "none");
+  gMun.style("display", nivel === "municipios" ? null : "none");
+  gCp.style("display", nivel === "cp" ? null : "none");
+  gTierra.style("display", (nivel === "municipios" || nivel === "cp") ? null : "none");
+}
+
 function dibujarBase() {
-  for (const [clave, g] of [["prov", gProv], ["mun", gMun], ["cp", gCp]]) limpiarCapa(clave, g);
-  firma = { prov: "", mun: "", cp: "" };
+  for (const [clave, g] of [["prov", gProv], ["mun", gMun], ["cp", gCp], ["tierra", gTierra]]) limpiarCapa(clave, g);
+  firma = { prov: "", mun: "", cp: "", tierra: "" };
   foco = { ccaa: null, prov: null, mun: null };
+  actualizarVisibilidad();
   pintarCapa(gBase, featuresBase(), statCcaa, escalaBase,
     f => String(f.id) === CANARIAS && vista === "peninsula" ? "Clic para ver Canarias" : "Clic o acerca para ver las provincias",
     f => {
@@ -441,18 +452,22 @@ function dibujarBase() {
 async function dibujarInset() {
   if (vista !== "peninsula") { gInset.selectAll("*").remove(); return; }
   let feats, statFn, escala, destino;
+  const nInset = nivel;
   if (nivel === "ccaa") {
     feats = FE.ccaa.filter(f => String(f.id) === CANARIAS);
     statFn = statCcaa; escala = escalaBase; destino = null;
   } else if (nivel === "provincias") {
     feats = provinciasDe(CANARIAS);
     statFn = statProv; escala = escalaProv; destino = K_MUN;
-  } else {
+  } else if (nivel === "municipios") {
     const gj = await Promise.all([cargarGeo("mun-38.json"), cargarGeo("mun-35.json")]);
     feats = gj.flatMap(g => g.features);
     statFn = statMun; escala = escalaMun; destino = K_CP;
+  } else {
+    feats = await cargarCpDe(["38", "35"]);
+    statFn = statCp; escala = escalaCp; destino = K_CP;
   }
-  if (vista !== "peninsula") return;
+  if (vista !== "peninsula" || nivel !== nInset) return;
   gInset.selectAll("*").remove();
   gInset.append("rect").attr("x", CAJA_INSET[0][0] - 8).attr("y", CAJA_INSET[0][1] - 20)
     .attr("width", CAJA_INSET[1][0] - CAJA_INSET[0][0] + 16).attr("height", CAJA_INSET[1][1] - CAJA_INSET[0][1] + 28)
@@ -499,29 +514,43 @@ async function actualizarMapa() {
   nivel = nivelDeZoom(t.k);
   const cx = (W / 2 - t.x) / t.k, cy = (centroY - t.y) / t.k;
   const fCcaa = elegirFeature(featuresBase(), cx, cy);
+  actualizarVisibilidad();
 
   if (nivel === "ccaa") {
     limpiarCapa("prov", gProv);
     limpiarCapa("mun", gMun);
     limpiarCapa("cp", gCp);
+    limpiarCapa("tierra", gTierra);
     foco = { ccaa: null, prov: null, mun: null };
     actualizarCabecera();
     dibujarInset();
     return;
   }
 
-  // ---- provincias: todo el pais que se ve en pantalla ----------------------
   const provs = provinciasVisibles();
   const idsProv = provs.map(f => String(f.id));
-  const firmaP = "p|" + idsProv.join(",");
-  if (firma.prov !== firmaP) {
-    pintarCapa(gProv, provs, statProv, escalaProv,
-      nivel === "provincias" ? "Acerca o haz clic para ver sus municipios" : "",
-      f => animarZoom(transformPara(f, K_MUN)));
-    firma.prov = firmaP;
-  }
   const fProv = provs.length ? elegirFeature(provs, cx, cy) : null;
+
+  // Fondo neutro de tierra bajo municipios/CP: los huecos (p.ej. CP sin polígono o sin datos)
+  // muestran el fondo, nunca otra capa.
+  if (nivel === "municipios" || nivel === "cp") {
+    const firmaT = "t|" + idsProv.join(",");
+    if (firma.tierra !== firmaT) {
+      gTierra.selectAll("path").data(provs, f => f.id).join("path")
+        .attr("d", f => dDeAnillos(proyectarAnillos(f, proyeccionActual())))
+        .attr("fill", "#f1f3f4");
+      firma.tierra = firmaT;
+    }
+  }
+
   if (nivel === "provincias") {
+    const firmaP = "p|" + idsProv.join(",");
+    if (firma.prov !== firmaP) {
+      pintarCapa(gProv, provs, statProv, escalaProv,
+        "Acerca o haz clic para ver sus municipios",
+        f => animarZoom(transformPara(f, K_MUN)));
+      firma.prov = firmaP;
+    }
     limpiarCapa("mun", gMun);
     limpiarCapa("cp", gCp);
     foco = { ccaa: fCcaa, prov: fProv, mun: null };
@@ -530,31 +559,26 @@ async function actualizarMapa() {
     return;
   }
 
-  // ---- municipios: todas las provincias visibles ---------------------------
-  const featsMun = await cargarMunicipiosDe(idsProv);
-  if (token !== mapaToken) return;
-  const firmaM = "m|" + idsProv.join(",");
-  if (firma.mun !== firmaM) {
-    pintarCapa(gMun, featsMun, statMun, escalaMun,
-      nivel === "municipios"
-        ? (f => (IDX.cpMun.get(String(f.id)) || []).length
-            ? "Acerca o haz clic para ver sus códigos postales" : "Sin códigos postales con datos")
-        : "",
-      f => {
-        if ((IDX.cpMun.get(String(f.id)) || []).length) animarZoom(transformPara(f, K_CP));
-      });
-    firma.mun = firmaM;
-  }
-  const fMun = featsMun.length ? elegirFeature(featsMun, cx, cy) : null;
   if (nivel === "municipios") {
+    const featsMun = await cargarMunicipiosDe(idsProv);
+    if (token !== mapaToken) return;
+    const firmaM = "m|" + idsProv.join(",");
+    if (firma.mun !== firmaM) {
+      pintarCapa(gMun, featsMun, statMun, escalaMun,
+        f => (IDX.cpMun.get(String(f.id)) || []).length
+          ? "Acerca o haz clic para ver sus códigos postales" : "Sin códigos postales con datos",
+        f => { if ((IDX.cpMun.get(String(f.id)) || []).length) animarZoom(transformPara(f, K_CP)); });
+      firma.mun = firmaM;
+    }
     limpiarCapa("cp", gCp);
+    const fMun = featsMun.length ? elegirFeature(featsMun, cx, cy) : null;
     foco = { ccaa: fCcaa, prov: fProv, mun: fMun };
     actualizarCabecera();
     dibujarInset();
     return;
   }
 
-  // ---- codigos postales: todas las provincias visibles ---------------------
+  // ---- codigos postales: todos los CP de las provincias visibles -----------
   const featsCp = await cargarCpDe(idsProv);
   if (token !== mapaToken) return;
   const firmaC = "c|" + idsProv.join(",");
@@ -562,6 +586,11 @@ async function actualizarMapa() {
     pintarCapa(gCp, featsCp, statCp, escalaCp, () => "", null);
     firma.cp = firmaC;
   }
+  let fMun = null;
+  try {
+    const featsMun = await cargarMunicipiosDe(idsProv);
+    if (featsMun.length) fMun = elegirFeature(featsMun, cx, cy);
+  } catch (_) { /* solo informativo para las migas */ }
   foco = { ccaa: fCcaa, prov: fProv, mun: fMun };
   actualizarCabecera();
   dibujarInset();
