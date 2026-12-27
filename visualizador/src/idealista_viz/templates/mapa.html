@@ -190,14 +190,16 @@ function dibujarLeyenda(escala) {
   let x = 52;
   const colores = escala ? escala.range() : [];
   const umbrales = escala ? escala.quantiles() : [];
+  const paso = 64;
   colores.forEach((c, i) => {
     gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 10).attr("rx", 2).attr("fill", c);
     const etiqueta = colores.length === 1 ? `≈ ${fmtEur(umbrales[0] ?? 0)}`
       : i === 0 ? `≤ ${fmtEur(umbrales[0])}`
       : i === colores.length - 1 ? `> ${fmtEur(umbrales[umbrales.length - 1])}`
       : `${fmtEur(umbrales[i - 1])}–${fmtEur(umbrales[i])}`;
-    gLeyenda.append("text").attr("x", x).attr("y", y + 22).attr("font-size", 10).attr("fill", "#666").text(etiqueta);
-    x += 26 + 8;
+    gLeyenda.append("text").attr("x", x + 13).attr("y", y + 22).attr("text-anchor", "middle")
+      .attr("font-size", 10).attr("fill", "#666").text(etiqueta);
+    x += paso;
   });
   if (colores.length) {
     gLeyenda.append("text").attr("x", 12).attr("y", y + 36).attr("font-size", 10).attr("fill", "#666")
@@ -205,7 +207,8 @@ function dibujarLeyenda(escala) {
   }
   gLeyenda.append("rect").attr("x", x).attr("y", y).attr("width", 26).attr("height", 10).attr("rx", 2)
     .attr("fill", COLOR_SIN);
-  gLeyenda.append("text").attr("x", x).attr("y", y + 22).attr("font-size", 10).attr("fill", "#666").text("sin datos");
+  gLeyenda.append("text").attr("x", x + 13).attr("y", y + 22).attr("text-anchor", "middle")
+    .attr("font-size", 10).attr("fill", "#666").text("sin datos");
 }
 
 // ---------------------------------------------------------------------------
